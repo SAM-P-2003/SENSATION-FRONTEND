@@ -1,0 +1,88 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Form } from '../../components/Form.jsx';
+import { Field } from '../../components/Field.jsx';
+import { money, id, label } from '../../utils/format.js';
+export function MenuAdmin({ data, action, online, busy }) {
+    const [edit, setEdit] = useState(null), [recipe, setRecipe] = useState([]);
+    const disabled = !online || busy;
+    return <><div className="grid">
+    <Form title="Add category" busy={disabled} onSubmit={async (v, f) => {
+            if (await action('/categories', { name: v.name, displayOrder: Number(v.displayOrder) }))
+                f.reset();
+        }}>
+    <Field name="name" title="Category name"/>
+    <Field name="displayOrder" title="Display order" type="number" min="0" defaultValue="0"/>
+    </Form>
+    <Form key={edit?._id || 'new'} title={edit ? 'Edit dish' : 'Add dish'} busy={disabled} onSubmit={async (v, f) => {
+            const payload = {
+                name: v.name,
+                categoryId: v.categoryId,
+                price: Math.round(Number(v.price) * 100),
+                recipe: recipe.filter(r => r.ingredientId && Number(r.quantity) > 0).map(r => ({ ...r, quantity: Number(r.quantity) }))
+            };
+            if (await action('/dishes' + (edit ? '/' + id(edit) : ''), payload, edit ? 'PATCH' : 'POST')) {
+                setEdit(null);
+                setRecipe([]);
+                f.reset();
+            }
+        }}>
+    <Field name="name" title="Dish name" defaultValue={edit?.name}/>
+    <label>Category<select name="categoryId" required defaultValue={edit?.categoryId || ''}>
+    <option value="">Select category</option>
+        {(data.categories || []).map(c => <option key={id(c)} value={id(c)}>
+        {c.name}
+        </option>)}
+    </select>
+    </label>
+    <Field name="price" title="Price (₹)" type="number" min="0" step="0.01" defaultValue={edit ? edit.price / 100 : undefined}/>
+    <label>Recipe ingredients</label>
+        {recipe.map((r, i) => <div className="row" key={i}>
+        <select value={r.ingredientId} onChange={e => setRecipe(a => a.map((x, j) => i === j ? { ...x, ingredientId: e.target.value } : x))}>
+        <option value="">Ingredient</option>
+        {(data.ingredients || []).map(x => <option key={id(x)} value={id(x)}>{x.name} ({x.unit})</option>)}
+        </select>
+        <input type="number" min="0.001" step="any" value={r.quantity} onChange={e => setRecipe(a => a.map((x, j) => i === j ? { ...x, quantity: e.target.value } : x))}/>
+        <button type="button" className="quiet" onClick={() => setRecipe(a => a.filter((_, j) => i !== j))}>×</button>
+        </div>)}
+    <button type="button" className="quiet" onClick={() => setRecipe(a => [...a, { ingredientId: '', quantity: 1 }])}>+ Ingredient</button>
+        {edit && <button type="button" className="quiet" onClick={() => {
+                setEdit(null);
+                setRecipe([]);
+            }}>Cancel edit</button>}
+    </Form>
+    </div>{(data.categories || []).map(c => <section key={id(c)}>
+        <div className="row">
+        <h2>{c.name} {!c.active ? '(Disabled)' : ''}
+        </h2>
+        <div className="actions">
+        <button className="quiet" disabled={disabled} onClick={() => {
+                const name = prompt('Category name', c.name);
+                if (name)
+                    action(`/categories/${id(c)}`, { name }, 'PATCH');
+            }}>Rename</button>
+        <button className="quiet" disabled={disabled} onClick={() => action(`/categories/${id(c)}`, { active: !c.active }, 'PATCH')}>
+        {c.active ? 'Disable' : 'Enable'}
+        </button>
+        </div>
+        </div>
+        <div className="grid">
+            {(data.dishes || []).filter(d => d.categoryId === id(c)).map(d => <article className="card" key={id(d)}>
+            <b>
+            {d.name}
+            </b>
+            <p>{money(d.price)} · {d.active ? 'Enabled' : 'Disabled'}
+            </p>
+            <div className="actions">
+            <button className="quiet" onClick={() => {
+                    setEdit(d);
+                    setRecipe(d.recipe || []);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}>Edit</button>
+            <button className="quiet" disabled={disabled} onClick={() => action(`/dishes/${id(d)}`, { active: !d.active }, 'PATCH')}>
+            {d.active ? 'Disable' : 'Enable'}
+            </button>
+            </div>
+            </article>)}
+        </div>
+        </section>)}</>;
+}

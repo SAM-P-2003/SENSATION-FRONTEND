@@ -1,0 +1,121 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { cacheGet, cachePut, queueGet, queuePut, newKey } from '../../api.js';
+import { Floor } from '../../components/Floor.jsx';
+import { Queue } from './Queue.jsx';
+import { Kitchen } from '../kitchen/Kitchen.jsx';
+import { money, id, tableName } from '../../utils/format.js';
+export function TakeOrder({ data, user, booking, back, online, busy, action, queue, setQueue, sync, setError, tell }) {
+    const [cart, setCart] = useState({}), [search, setSearch] = useState(''), [loaded, setLoaded] = useState(false), [sending, setSending] = useState(false);
+    const key = `draft:${user.id}:${booking}`;
+    useEffect(() => {
+        cacheGet(key).then(v => {
+            setCart(v || {});
+            setLoaded(true);
+        }).catch(e => setError(e.message));
+    }, [key]);
+    useEffect(() => {
+        if (loaded)
+            cachePut(key, cart).catch(e => setError(e.message));
+    }, [cart, loaded, key]);
+    const menu = data.menu || [], dishes = menu.flatMap(c => c.dishes), items = Object.entries(cart).filter(([, v]) => v.quantity > 0), invalid = items.some(([k]) => !dishes.find(d => d.id === k && d.available)), total = items.reduce((n, [k, v]) => n + (dishes.find(d => d.id === k)?.price || 0) * v.quantity, 0), table = data.floor?.find(t => t.bookingId === booking), open = table && ['BLOCKED', 'OCCUPIED'].includes(table.state);
+    function change(d, delta) {
+        setCart(c => ({ ...c, [d.id]: { quantity: Math.max(0, (c[d.id]?.quantity || 0) + delta), instructions: c[d.id]?.instructions || '' } }));
+    }
+    async function place() {
+        if (sending || invalid || !items.length || !open)
+            return;
+        setSending(true);
+        try {
+            const orderKey = newKey(), payload = {
+                bookingId: booking,
+                key: orderKey,
+                items: items.map(([dishId, v]) => ({ dishId, ...v }))
+            };
+            await queuePut({
+                key: orderKey,
+                user: user.id,
+                payload,
+                state: 'pending',
+                created: Date.now()
+            });
+            await cachePut(key, {});
+            setCart({});
+            setQueue(await queueGet(user.id));
+            tell('Order saved locally; awaiting server confirmation');
+            await sync();
+        }
+        catch (e) {
+            setError(e.message);
+        }
+        finally {
+            setSending(false);
+        }
+    }
+    return <><div className="row">
+    <button className="quiet" onClick={back}>← Floor</button>
+    <h2>
+    {tableName(data.floor, booking)}
+    </h2>
+    </div><div className="row actions">
+    <button disabled={!online || busy || !open || queue.some(x => x.payload.bookingId === booking) || items.length > 0} onClick={() => action(`/bookings/${booking}/bill-request`, {})}>Request bill</button>
+    <button className="quiet" disabled={!online || busy || queue.some(x => x.payload.bookingId === booking) || items.length > 0} onClick={async () => {
+            if (confirm('Release after guests have left?') && await action(`/bookings/${booking}/release`, {}))
+                back();
+        }}>Release table</button>
+    </div><input className="search" placeholder="Search dishes…" value={search} onChange={e => setSearch(e.target.value)}/><div className="order-layout">
+    <div>
+        {menu.map(c => {
+            const rows = c.dishes.filter(d => d.name.toLowerCase().includes(search.toLowerCase()));
+            return rows.length ? <details key={id(c)} open={search ? true : undefined}>
+            <summary>
+            {c.name}
+            <small>{rows.filter(d => d.available).length}/{rows.length} available</small>
+            </summary>
+                {rows.map(d => <div key={d.id} className={'dish ' + (!d.available ? 'unavailable' : '')}>
+                <div>
+                <b>
+                {d.name}
+                </b>
+                <small>{money(d.price)} {!d.available ? ' · Unavailable' : ''}
+                </small>
+                </div>
+                <div className="qty">
+                <button disabled={!(cart[d.id]?.quantity)} onClick={() => change(d, -1)}>−</button>
+                <b>
+                {cart[d.id]?.quantity || 0}
+                </b>
+                <button disabled={!d.available || !open} onClick={() => change(d, 1)}>+</button>
+                </div>
+                </div>)}
+            </details> : null;
+        })}
+    </div>
+    <div className="card cart">
+    <h2>Current order</h2>
+    {!items.length && <p>No dishes selected.</p>}
+        {items.map(([k, v]) => {
+            const d = dishes.find(x => x.id === k);
+            return <div key={k} className={'cart-line ' + (!d?.available ? 'unavailable' : '')}>
+            <div className="row">
+            <b>{v.quantity} × {d?.name || 'Removed dish'}
+            </b>
+            <button className="quiet" onClick={() => setCart(c => {
+                    const copy = { ...c };
+                    delete copy[k];
+                    return copy;
+                })}>Remove</button>
+            </div>
+            <input placeholder="Cooking instructions" value={v.instructions} onChange={e => setCart(c => ({ ...c, [k]: { ...v, instructions: e.target.value } }))}/>
+            </div>;
+        })}
+    <h3>
+    {money(total)}
+    </h3>
+    {invalid && <p className="error">Remove unavailable dishes before placing.</p>}
+    <button disabled={!loaded || !open || invalid || !items.length || sending || ['CLOSING','CLOSED'].includes(data.businessDay?.state)} onClick={place}>
+    {sending ? 'Saving…' : online ? 'Place order' : 'Queue order offline'}
+    </button>
+    <small>Kitchen receives orders only after server acceptance.</small>
+    </div>
+    </div></>;
+}
