@@ -3,8 +3,10 @@ import { cacheGet, cachePut, queueGet, queuePut, newKey } from '../../api.js';
 import { Floor } from '../../components/Floor.jsx';
 import { Queue } from './Queue.jsx';
 import { Kitchen } from '../kitchen/Kitchen.jsx';
+import {BillView} from './Bill.jsx';
 import { money, id, tableName } from '../../utils/format.js';
-export function TakeOrder({ data, user, booking, back, online, busy, action, queue, setQueue, sync, setError, tell }) {
+export function TakeOrder({ data, user, booking, back, online, busy, action, call, token, queue, setQueue, sync, setError, tell }) {
+    const [billing,setBilling]=useState(false);
     const [cart, setCart] = useState({}), [search, setSearch] = useState(''), [loaded, setLoaded] = useState(false), [sending, setSending] = useState(false);
     const key = `draft:${user.id}:${booking}`;
     useEffect(() => {
@@ -51,13 +53,14 @@ export function TakeOrder({ data, user, booking, back, online, busy, action, que
             setSending(false);
         }
     }
+    if(billing)return <BillView booking={booking} back={()=>setBilling(false)} done={back} call={call} token={token} online={online} busy={busy} action={action} tell={tell}/>;
     return <><div className="row">
     <button className="quiet" onClick={back}>← Floor</button>
     <h2>
     {tableName(data.floor, booking)}
     </h2>
     </div><div className="row actions">
-    <button disabled={!online || busy || !open || queue.some(x => x.payload.bookingId === booking) || items.length > 0} onClick={() => action(`/bookings/${booking}/bill-request`, {})}>Request bill</button>
+    <button disabled={!online || busy || (!open&&table?.state!=='BILL_REQUESTED') || queue.some(x => x.payload.bookingId === booking) || items.length > 0} onClick={async()=>{if(table?.state==='BILL_REQUESTED'||await action(`/bookings/${booking}/bill-request`,{}))setBilling(true);}}>Get Bill</button>
     <button className="quiet" disabled={!online || busy || queue.some(x => x.payload.bookingId === booking) || items.length > 0} onClick={async () => {
             if (confirm('Release after guests have left?') && await action(`/bookings/${booking}/release`, {}))
                 back();

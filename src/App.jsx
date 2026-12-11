@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { api, socketUrl, cacheGet, cachePut, queueGet, queuePut, queueDelete } from './api.js';
-import {BusinessDay} from './pages/cashier/BusinessDay.jsx';
+import {BusinessDay} from './pages/admin/BusinessDay.jsx';
+import {Earnings,PaymentSettings,MyBills} from './pages/admin/Payments.jsx';
 import { Login } from './pages/auth/Login.jsx';
 import { Floor } from './components/Floor.jsx';
 import { WaiterFloor } from './pages/waiter/WaiterFloor.jsx';
@@ -9,10 +10,9 @@ import { Queue } from './pages/waiter/Queue.jsx';
 import { Kitchen } from './pages/kitchen/Kitchen.jsx';
 import { Orders } from './components/Orders.jsx';
 import { Availability } from './pages/kitchen/Availability.jsx';
-import { Billing } from './pages/cashier/Billing.jsx';
 import { MenuAdmin } from './pages/admin/MenuAdmin.jsx';
 import { Inventory } from './pages/admin/Inventory.jsx';
-import { Expenses } from './pages/cashier/Expenses.jsx';
+import { Expenses } from './pages/admin/Expenses.jsx';
 import { Crew } from './pages/admin/Crew.jsx';
 import { Approvals } from './pages/admin/Approvals.jsx';
 import { Dashboard } from './pages/admin/Dashboard.jsx';
@@ -26,10 +26,9 @@ export function App() {
     liveSession.current = session;
     const user = session?.user, token = session?.token, role = user?.role;
     const nav = {
-        WAITER: ['Floor', 'My orders', 'Notifications', 'Offline queue'],
-        KITCHEN: ['Kitchen board', 'Dish availability'],
-        CASHIER: ['Billing', 'Dish availability', 'Expenses','Business day','Notifications'],
-        ADMIN: ['Dashboard', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
+        WAITER: ['Floor', 'My orders', 'My bills', 'Notifications', 'Offline queue'],
+        KITCHEN: ['Kitchen board', 'Dish availability', 'Business day', 'Notifications'],
+        ADMIN: ['Dashboard', 'Earnings', 'Payment settings', 'Business day', 'Expenses', 'Dish availability', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
     }[role] || [];
     const call = useCallback((p, m = 'GET', b) => api(p, token, m, b), [token]);
     const tell = msg => {
@@ -56,8 +55,9 @@ export function App() {
                 dishes: '/dishes',
                 ingredients: '/ingredients',
                 requests: '/requests',
-                summary: '/admin/reports/summary'
-            } : {})
+                summary: '/admin/reports/summary', earnings: '/admin/earnings'
+            } : {}),
+            ...(role==='WAITER'?{myBills:'/payments/mine'}:{})
         };
         try {
             for (const [k, p] of Object.entries(paths)) {
@@ -67,7 +67,7 @@ export function App() {
                     if (liveSession.current?.user.id !== user.id)
                         return;
                     setData(d => ({ ...d, [k]: v }));
-                    await cachePut(key, v).catch(() => { });
+                    if(!['earnings','myBills'].includes(k))await cachePut(key, v).catch(() => { });
                     setOnline(true);
                 }
                 catch (e) {
@@ -164,7 +164,7 @@ export function App() {
         });
         socket.on('connect_error', () => setOnline(false));
         socket.onAny((event,payload) => {
-            if(event==='NOTIFICATION' && payload?.event!=='ORDER_READY'){tell(label(payload.event));beep();}
+            if(event==='NOTIFICATION' && payload?.event!=='ORDER_READY'){tell(payload.event==='PAYMENT_RECEIVED'?`Payment received: ₹${(payload.data.net/100).toFixed(2)} · ${payload.data.method} · ${payload.data.waiter}`:label(payload.event));beep();}
             if (event === 'ORDER_READY' && role === 'WAITER') {
                 tell('Your order is ready for collection!');
                 beep();
@@ -208,7 +208,7 @@ export function App() {
     function signout() {
         if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
         liveSession.current = null;
-        sessionStorage.removeItem('sensation-session');
+        sessionStorage.removeItem('sensation-session-v15');
         setSession(null);
         setData({});
         setError('');
@@ -216,11 +216,12 @@ export function App() {
     }
     if (!session)
         return <Login onLogin={s => {
-                sessionStorage.setItem('sensation-session', JSON.stringify(s));
+                sessionStorage.setItem('sensation-session-v15', JSON.stringify(s));
                 setSession(s);
             }}/>;
     const props = {
         data,
+        token,
         user,
         role,
         online,
@@ -299,7 +300,7 @@ export function App() {
             <b>
             {label(n.event)}
             </b>
-            <p>{n.data?.name||n.data?.orderId||n.data?.date||''} · {date(n.createdAt)} {n.event==='BUSINESS_DAY_CLOSED'?` · Net sales ₹${(n.data.net/100).toFixed(2)}`:''}
+            <p>{n.event==='PAYMENT_RECEIVED'?`₹${(n.data.net/100).toFixed(2)} · ${n.data.method} · ${n.data.waiter} · ${(n.data.codes||[]).join(', ')}`:n.data?.name||n.data?.orderId||n.data?.date||''} · {date(n.createdAt)} {n.event==='BUSINESS_DAY_CLOSED'?` · Net sales ₹${(n.data.net/100).toFixed(2)}`:''}
             </p>
             </div>
             {!n.read && <button disabled={!online || busy} onClick={() => action(`/notifications/${id(n)}/read`, {})}>Mark read</button>}
@@ -309,7 +310,9 @@ export function App() {
     {page === 'Kitchen board' && <Kitchen {...props}/>}
     {page === 'Dish availability' && <Availability {...props}/>}
     {page === 'Business day' && <BusinessDay {...props}/>}
-    {page === 'Billing' && <Billing {...props}/>}
+    {page === 'Earnings' && role==='ADMIN' && <Earnings {...props}/>}
+    {page === 'Payment settings' && role==='ADMIN' && <PaymentSettings {...props}/>}
+    {page === 'My bills' && role==='WAITER' && <MyBills {...props}/>}
     {page === 'Expenses' && <Expenses {...props}/>}
     {page === 'Menu management' && <MenuAdmin {...props}/>}
     {page === 'Inventory' && <Inventory {...props}/>}

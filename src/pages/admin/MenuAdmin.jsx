@@ -34,7 +34,7 @@ export function MenuAdmin({ data, action, online, busy }) {
         </option>)}
     </select>
     </label>
-    <Field name="price" title="Price (₹)" type="number" min="0" step="0.01" defaultValue={edit ? edit.price / 100 : undefined}/>
+    <Field name="price" title="Price (₹)" type="number" min="0" step="0.01" defaultValue={edit?.price!=null ? edit.price / 100 : undefined}/>
     <label>Recipe ingredients</label>
         {recipe.map((r, i) => <div className="row" key={i}>
         <select value={r.ingredientId} onChange={e => setRecipe(a => a.map((x, j) => i === j ? { ...x, ingredientId: e.target.value } : x))}>
@@ -70,15 +70,16 @@ export function MenuAdmin({ data, action, online, busy }) {
             <b>
             {d.name}
             </b>
-            <p>{money(d.price)} · {d.active ? 'Enabled' : 'Disabled'}
+            <p>{d.price==null?'Price pending':money(d.price)} · {d.active ? 'Enabled' : 'Disabled'}
             </p>
+            {d.seedNote&&<small>{d.seedNote}</small>}
             <div className="actions">
             <button className="quiet" onClick={() => {
                     setEdit(d);
                     setRecipe(d.recipe || []);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}>Edit</button>
-            <button className="quiet" disabled={disabled} onClick={() => action(`/dishes/${id(d)}`, { active: !d.active }, 'PATCH')}>
+            <button className="quiet" disabled={disabled||(!d.active&&d.price==null)} onClick={() => action(`/dishes/${id(d)}`, { active: !d.active }, 'PATCH')}>
             {d.active ? 'Disable' : 'Enable'}
             </button>
             </div>

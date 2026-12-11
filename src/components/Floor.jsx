@@ -12,7 +12,6 @@ export function Floor({ data, user, role, online, busy, action, onSelect }) {
     <span>● Free</span>
     <span>● Occupied / blocked</span>
     <span>● Bill requested</span>
-    <span>● Paid, awaiting release</span>
         {role === 'WAITER' && <label>Guests <input type="number" min="0" value={guests} onChange={e => setGuests(e.target.value)}/>
         </label>}
     </div>{[['Cabins', floor.filter(t => /^C/.test(t.code))], ['Lounge', floor.filter(t => /^L/.test(t.code))], ['Garden', floor.filter(t => /^G/.test(t.code))]].map(([name, tables]) => <section key={name}>
