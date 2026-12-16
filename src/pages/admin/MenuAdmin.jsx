@@ -7,15 +7,15 @@ export function MenuAdmin({ data, action, online, busy }) {
     const disabled = !online || busy;
     return <><div className="grid">
     <Form title="Add category" busy={disabled} onSubmit={async (v, f) => {
-            if (await action('/categories', { name: v.name, displayOrder: Number(v.displayOrder) }))
+            if (await action('/categories', { name: v.name,nameKn:v.nameKn,kitchenSection:v.kitchenSection, displayOrder: Number(v.displayOrder) }))
                 f.reset();
         }}>
-    <Field name="name" title="Category name"/>
+    <Field name="name" title="Category name"/><label>Kannada category name<input name="nameKn"/></label><label>Kitchen section<select name="kitchenSection">{["STARTERS","SOUPS","MAIN COURSE","BREADS","RICE & NOODLES","OTHER"].map(x=><option key={x}>{x}</option>)}</select></label>
     <Field name="displayOrder" title="Display order" type="number" min="0" defaultValue="0"/>
     </Form>
     <Form key={edit?._id || 'new'} title={edit ? 'Edit dish' : 'Add dish'} busy={disabled} onSubmit={async (v, f) => {
             const payload = {
-                name: v.name,
+                name: v.name,nameKn:v.nameKn,
                 categoryId: v.categoryId,
                 price: Math.round(Number(v.price) * 100),
                 recipe: recipe.filter(r => r.ingredientId && Number(r.quantity) > 0).map(r => ({ ...r, quantity: Number(r.quantity) }))
@@ -26,7 +26,7 @@ export function MenuAdmin({ data, action, online, busy }) {
                 f.reset();
             }
         }}>
-    <Field name="name" title="Dish name" defaultValue={edit?.name}/>
+    <Field name="name" title="Dish name" defaultValue={edit?.name}/><label>Kannada name<input name="nameKn" defaultValue={edit?.nameKn||''}/></label>
     <label>Category<select name="categoryId" required defaultValue={edit?.categoryId || ''}>
     <option value="">Select category</option>
         {(data.categories || []).map(c => <option key={id(c)} value={id(c)}>
@@ -54,7 +54,7 @@ export function MenuAdmin({ data, action, online, busy }) {
         <div className="row">
         <h2>{c.name} {!c.active ? '(Disabled)' : ''}
         </h2>
-        <div className="actions">
+        <div className="actions"><select aria-label="Kitchen section" value={c.kitchenSection||"OTHER"} disabled={disabled} onChange={e=>action(`/categories/${id(c)}`,{kitchenSection:e.target.value},"PATCH")}>{["STARTERS","SOUPS","MAIN COURSE","BREADS","RICE & NOODLES","OTHER"].map(x=><option key={x}>{x}</option>)}</select>
         <button className="quiet" disabled={disabled} onClick={() => {
                 const name = prompt('Category name', c.name);
                 if (name)

@@ -1,6 +1,7 @@
-node_modules/
+node_modules
+dist
 .env
+android
+
 .env.*
 !.env.example
-*firebase-service-account*.json
-android

@@ -6,7 +6,7 @@ export function Approvals({data,online,busy,action}) {
     function card(r){
         return <article className="card" key={id(r)}>
             <div className="row"><h3>{r.kind}</h3><span className="pill">{r.status}</span></div>
-            <p>{r.reason}</p><p>{r.bookingId?tableName(data.floor,r.bookingId):''} {r.kind==='DISCOUNT'?money(r.amount):''}</p>
+            <p>{r.reason}</p>{r.kind==='CANCEL_DISH'&&<p>{r.quantity} × {data.orders?.find(o=>id(o)===r.orderId)?.items?.find(i=>id(i)===r.lineId)?.name||r.lineId}</p>}<p>{r.bookingId?tableName(data.floor,r.bookingId):''} {r.kind==='DISCOUNT'?money(r.amount):''}</p>
             <small>Request ID: {id(r)}</small>
             {r.status==='PENDING'&&<div className="actions">
                 <button disabled={!online||busy} onClick={()=>action(`/requests/${id(r)}/decision`,{approve:true})}>Approve</button>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { api, socketUrl, cacheGet, cachePut, queueGet, queuePut, queueDelete } from './api.js';
-import {BusinessDay} from './pages/admin/BusinessDay.jsx';
 import {Earnings,PaymentSettings,MyBills} from './pages/admin/Payments.jsx';
 import { Login } from './pages/auth/Login.jsx';
 import { Floor } from './components/Floor.jsx';
@@ -19,16 +18,16 @@ import { Dashboard } from './pages/admin/Dashboard.jsx';
 import { Reports } from './pages/admin/Reports.jsx';
 import { Archive } from './pages/admin/Archive.jsx';
 import { date, id, short, label } from './utils/format.js';
-import { initial } from './utils/session.js';
+import { initial,persist,clearSession } from './utils/session.js';
 export function App() {
-    const [session, setSession] = useState(initial), [page, setPage] = useState(''), [data, setData] = useState({}), [online, setOnline] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [queue, setQueue] = useState([]);
+    const [session, setSession] = useState(initial), [page, setPage] = useState(''), [selectedBooking,setSelectedBooking]=useState(null), [data, setData] = useState({}), [online, setOnline] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [queue, setQueue] = useState([]);
     const syncing = useRef(false), refreshing = useRef(false), rerun = useRef(false), audio = useRef(null), liveSession = useRef(session);
     liveSession.current = session;
     const user = session?.user, token = session?.token, role = user?.role;
     const nav = {
         WAITER: ['Floor', 'My orders', 'My bills', 'Notifications', 'Offline queue'],
-        KITCHEN: ['Kitchen board', 'Dish availability', 'Business day', 'Notifications'],
-        ADMIN: ['Dashboard', 'Earnings', 'Payment settings', 'Business day', 'Expenses', 'Dish availability', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
+        KITCHEN: ['Kitchen board'],
+        ADMIN: ['Dashboard', 'Earnings', 'Payment settings', 'Expenses', 'Dish availability', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
     }[role] || [];
     const call = useCallback((p, m = 'GET', b) => api(p, token, m, b), [token]);
     const tell = msg => {
@@ -43,9 +42,9 @@ export function App() {
             return;
         }
         refreshing.current = true;
-        const paths = {
+        const paths = role==='KITCHEN'?{kitchen:'/kitchen/display',me:'/me'}:{
             floor: '/floor',
-            businessDay: '/business-day',
+            me:'/me',
             menu: '/menu',
             orders: '/orders',
             notifications: '/notifications',
@@ -57,41 +56,29 @@ export function App() {
                 requests: '/requests',
                 summary: '/admin/reports/summary', earnings: '/admin/earnings'
             } : {}),
-            ...(role==='WAITER'?{myBills:'/payments/mine'}:{})
+            ...(role==='WAITER'?{myBills:'/payments/mine',requests:'/requests'}:{})
         };
+        let good=true;
         try {
-            for (const [k, p] of Object.entries(paths)) {
-                const key = `${user.id}:${k}`;
-                try {
-                    const v = await call(p);
-                    if (liveSession.current?.user.id !== user.id)
-                        return;
-                    setData(d => ({ ...d, [k]: v }));
-                    if(!['earnings','myBills'].includes(k))await cachePut(key, v).catch(() => { });
-                    setOnline(true);
-                }
-                catch (e) {
-                    if (e.network || e.status >= 500) {
-                        const v = await cacheGet(key).catch(() => undefined);
-                        if (v !== undefined && liveSession.current?.user.id === user.id)
-                            setData(d => ({ ...d, [k]: v }));
-                        setOnline(false);
-                    }
-                    else if (e.status === 401) {
-                        setOnline(false);
-                        setError('Session expired. Sign out and sign in again to resume queued orders.');
-                    }
-                    else
-                        setError(e.message);
+            for (const [k,p] of Object.entries(paths)){
+                const key=`${user.id}:${k}`;
+                try{
+                    const v=await call(p);
+                    if(liveSession.current?.user.id!==user.id||liveSession.current?.token!==token)return;
+                    if(k==='me'&&v.language!==liveSession.current.user.language){setSession(s=>{if(!s)return s;const next={...s,user:{...s.user,language:v.language}};persist(next);localStorage.setItem('sensation-language',v.language);return next;});}
+                    setData(d=>({...d,[k]:v}));
+                    if(!['earnings','myBills','me'].includes(k))await cachePut(key,v).catch(()=>{});
+                }catch(e){
+                    good=false;
+                    if(e.status===401){void renewSession();break;}
+                    if(e.network||e.status>=500){const v=await cacheGet(key).catch(()=>undefined);if(v!==undefined&&liveSession.current?.user.id===user.id&&k!=='me')setData(d=>({...d,[k]:v}));}
+                    else setError(e.message);
                 }
             }
-        }
-        finally {
-            refreshing.current = false;
-            if (rerun.current) {
-                rerun.current = false;
-                void refresh();
-            }
+        }finally{
+            if(liveSession.current?.user.id===user.id&&liveSession.current?.token===token)setOnline(good);
+            refreshing.current=false;
+            if(rerun.current){rerun.current=false;void refresh();}
         }
     }, [user?.id, role, call]);
     const sync = useCallback(async () => {
@@ -148,28 +135,18 @@ export function App() {
     useEffect(() => {
         if (!user)
             return;
-        setPage(nav[0]);
-        setData({});
-        setQueue([]);
+        setPage(p=>p||nav[0]);
         void refresh();
         const socket = io(socketUrl, { auth: { token }, reconnection: true });
         socket.on('connect', () => {
-            setOnline(true);
             void refresh();
             void sync();
         });
         socket.on('disconnect', () => setOnline(false));
-        socket.on('SESSION_REVOKED', () => {
-            signout();
-        });
+        socket.on('SESSION_REVOKED', () => { void renewSession(); });
         socket.on('connect_error', () => setOnline(false));
         socket.onAny((event,payload) => {
-            if(event==='NOTIFICATION' && payload?.event!=='ORDER_READY'){tell(payload.event==='PAYMENT_RECEIVED'?`Payment received: ₹${(payload.data.net/100).toFixed(2)} · ${payload.data.method} · ${payload.data.waiter}`:label(payload.event));beep();}
-            if (event === 'ORDER_READY' && role === 'WAITER') {
-                tell('Your order is ready for collection!');
-                beep();
-                navigator.vibrate?.(200);
-            }
+            if(event==='NOTIFICATION'){tell(payload.event==='PAYMENT_RECEIVED'?`Payment received: ₹${(payload.data.net/100).toFixed(2)} · ${payload.data.method} · ${payload.data.waiter}`:label(payload.event));beep();}
             if (event === 'ORDER_PLACED' && role === 'KITCHEN') {
                 tell('New kitchen order');
                 beep();
@@ -205,18 +182,32 @@ export function App() {
             setBusy(false);
         }
     }
-    function signout() {
+    const renewing=useRef(false);
+    async function renewSession(){
+      if(renewing.current||!liveSession.current)return;renewing.current=true;const prior=liveSession.current;
+      try{if(!prior.refreshToken){signout(true);return;}let next;
+        try{next=await api('/session/renew',null,'POST',{refreshToken:prior.refreshToken});}
+        catch(e){if(e.status!==401)throw e;const current=initial();if(!current){signout(true);return;}if(current?.user?.id===prior.user.id&&current?.refreshToken&&current.refreshToken!==prior.refreshToken){next=current;}else{next=await api('/login',null,'POST',{username:prior.user.username,role:prior.user.role,deviceToken:localStorage.getItem('sensation-device:'+prior.user.username)});}}
+        if(liveSession.current===prior){persist(next);setSession(next);}
+      }catch(e){if([401,428,403].includes(e.status))signout(true);else setOnline(false);}finally{renewing.current=false;}
+    }
+    useEffect(()=>{if(!user||role==='ADMIN')return;const check=()=>{try{const exp=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp;if(exp*1000-Date.now()<120000)void renewSession();}catch{void renewSession();}};check();const t=setInterval(check,30000);return()=>clearInterval(t);},[token]);
+    async function signout(forced=false) {
+        if(forced!==true&&!confirm(queue.length?'Sign out? Pending orders will remain saved on this device.':'Sign out? Your account will remain saved.'))return;
+        if(forced!==true)try{await call('/session/logout','POST',{});}catch(e){setError('Cannot confirm server sign out. Reconnect and retry.');return;}
+
         if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
         liveSession.current = null;
-        sessionStorage.removeItem('sensation-session-v15');
+        clearSession();setPage('');setSelectedBooking(null);
         setSession(null);
         setData({});
         setError('');
         setOnline(false);
     }
+    useEffect(()=>{const onStorage=e=>{if(e.key==='sensation-session-v16'&&role!=='ADMIN'){const next=initial();if(!next&&liveSession.current)signout(true);else if(next?.user?.id===user?.id&&next.token!==token)setSession(next);}};window.addEventListener('storage',onStorage);return()=>window.removeEventListener('storage',onStorage);},[role,user?.id,token]);
     if (!session)
         return <Login onLogin={s => {
-                sessionStorage.setItem('sensation-session-v15', JSON.stringify(s));
+                persist(s);
                 setSession(s);
             }}/>;
     const props = {
@@ -233,8 +224,9 @@ export function App() {
         setError,
         queue,
         setQueue,
-        sync
+        sync,selectedBooking,setSelectedBooking,openBooking:b=>{setSelectedBooking(b);setPage('Floor');},lang:user.language||'en'
     };
+    if(role==='KITCHEN')return <div className="kds-shell"><header className="kds-header"><strong>SENSATION</strong><span className={online?'connection good':'connection bad'}>{online?'● LIVE':'● OFFLINE / STALE'}</span><button className="quiet" title="Enable sound" onClick={()=>{audio.current??=new (window.AudioContext||window.webkitAudioContext)();audio.current.resume();}}>♪</button><button className="quiet" title="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}>⛶</button><button className="quiet" title="Sign out" onClick={()=>signout()}>↪</button></header>{error&&<div className="error">{error}</div>}<Kitchen {...props}/></div>;
     return <div className={'shell ' + (role === 'KITCHEN' ? 'kitchen' : '')}>
     <aside>
     <div className="brand">
@@ -243,8 +235,8 @@ export function App() {
     </div>
     </div>
     <nav>
-        {nav.map(n => <button key={n} className={page === n ? 'selected' : ''} onClick={() => setPage(n)}>
-        {n}
+        {nav.map(n => <button key={n} className={page === n ? 'selected' : ''} onClick={() => {setPage(n);if(n==='Floor')setSelectedBooking(null);}}>
+        {user.language==='kn'?({'Floor':'ಟೇಬಲ್‌ಗಳು','My orders':'ನನ್ನ ಆರ್ಡರ್‌ಗಳು','My bills':'ನನ್ನ ಬಿಲ್‌ಗಳು','Notifications':'ಸೂಚನೆಗಳು','Offline queue':'ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್‌ಗಳು'}[n]||n):n}
         {n === 'Notifications' && data.notifications?.some(x => !x.read) ? ' •' : ''}
         {n === 'Offline queue' && queue.length ? ` (${queue.length})` : ''}
         </button>)}
@@ -254,7 +246,7 @@ export function App() {
     <small>
     {role}
     </small>
-    <button onClick={signout}>Sign out</button>
+    <button onClick={()=>signout()}>{user.language==='kn'?'ಲಾಗ್ ಔಟ್':'Sign out'}</button>
     </div>
     </aside>
     <main>
@@ -262,7 +254,7 @@ export function App() {
     <div>
     <div className="eyebrow">RESTAURANT OPERATIONS</div>
     <h1>
-    {page}
+    {user.language==='kn'?({'Floor':'ಟೇಬಲ್‌ಗಳು','My orders':'ನನ್ನ ಆರ್ಡರ್‌ಗಳು','My bills':'ನನ್ನ ಬಿಲ್‌ಗಳು','Notifications':'ಸೂಚನೆಗಳು','Offline queue':'ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್‌ಗಳು'}[page]||page):page}
     </h1>
     </div>
     <div className="tools">
@@ -283,7 +275,7 @@ export function App() {
     <button className="quiet" onClick={refresh}>↻</button>
     </div>
     </header>
-        {data.businessDay && <div className="card business-status">Kitchen: <b>{label(data.businessDay.state)}</b> · {data.businessDay.date}</div>}
+        
         {notice && <div className="toast" role="status">
         {notice}
         <button onClick={() => setNotice('')}>×</button>
@@ -309,7 +301,7 @@ export function App() {
     {page === 'Offline queue' && <Queue {...props}/>}
     {page === 'Kitchen board' && <Kitchen {...props}/>}
     {page === 'Dish availability' && <Availability {...props}/>}
-    {page === 'Business day' && <BusinessDay {...props}/>}
+    
     {page === 'Earnings' && role==='ADMIN' && <Earnings {...props}/>}
     {page === 'Payment settings' && role==='ADMIN' && <PaymentSettings {...props}/>}
     {page === 'My bills' && role==='WAITER' && <MyBills {...props}/>}

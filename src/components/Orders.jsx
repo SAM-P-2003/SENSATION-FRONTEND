@@ -4,7 +4,7 @@ import { id } from '../utils/format.js';
 export function Orders(p) {
     const [filter, setFilter] = useState('ALL');
     return <><select value={filter} onChange={e => setFilter(e.target.value)}>
-        {['ALL', 'NEW', 'PREPARING', 'READY', 'SERVED', 'CANCELLED'].map(s => <option key={s}>
+        {['ALL','NEW','SERVED','PAID','CANCELLED'].map(s => <option key={s}>
         {s}
         </option>)}
     </select><div className="grid">

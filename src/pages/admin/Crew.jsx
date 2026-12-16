@@ -37,7 +37,7 @@ export function Crew({ data, user, online, busy, action }) {
                     }}>Delete permanently</button>
                 </div>}
                 {u.active && ['WAITER','KITCHEN'].includes(u.role)&&<div className="actions"><button disabled={!online||busy} onClick={async()=>{const v=await action(`/users/${id(u)}/enrollment`,{});if(v)window.prompt('Single-use setup code (expires in 10 minutes). Copy and share privately with this employee:',v.code);}}>Generate device code</button><button className="quiet" disabled={!online||busy} onClick={()=>confirm('Revoke all approved devices for '+u.username+'?')&&action(`/users/${id(u)}/revoke-devices`,{})}>Revoke devices</button></div>}
-                {u.role === 'WAITER' && <p>Orders: {orders.length} · Served: {orders.filter(o => o.status === 'SERVED').length}
+                {['WAITER','KITCHEN'].includes(u.role)&&<label>Language<select disabled={!online||busy} value={u.language||'en'} onChange={e=>action(`/users/${id(u)}/language`,{language:e.target.value})}><option value="en">English</option><option value="kn">Kannada</option></select></label>}{u.role === 'WAITER' && <p>Orders: {orders.length} · Served: {orders.filter(o => o.status === 'SERVED').length}
                 </p>}
             </article>;
         })}
