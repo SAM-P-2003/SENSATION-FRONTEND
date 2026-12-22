@@ -1,3 +1,7 @@
+# v1.7.0 update
+
+See RELEASE-v1.7.md for the current rollout and permissions. Historical instructions below describe older versions.
+
 # Sensation React web v1.6.1 — staging candidate
 
 Use matching v1.6 backend; do not deploy against v1.5 API. Back up and replace `src/`, update package.json, keep existing public assets, Caddy/Railway config and environment. `npm install`, `npm run build` and test before deploying. Local Vite uses blank VITE_API_URL / VITE_SOCKET_URL and BACKEND_PROXY_TARGET=http://127.0.0.1:5000. For Railway use VITE_API_URL=https://sensation-production.up.railway.app/api and VITE_SOCKET_URL=https://sensation-production.up.railway.app (or staging equivalents). Preserve target port 3000 if applicable.

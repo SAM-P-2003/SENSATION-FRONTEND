@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {DishSearch,dishMatches} from '../../components/DishSearch.jsx';
 import { Form } from '../../components/Form.jsx';
 import { Field } from '../../components/Field.jsx';
 import { money, id, label } from '../../utils/format.js';
-export function MenuAdmin({ data, action, online, busy }) {
+export function MenuAdmin({ data, action, online, busy, role }) {
     const [edit, setEdit] = useState(null), [recipe, setRecipe] = useState([]);
-    const disabled = !online || busy;
-    return <><div className="grid">
+    const [search,setSearch]=useState(''),[selected,setSelected]=useState(null);
+    const admin=role==='ADMIN';const disabled = !online || busy;
+    return <><DishSearch dishes={data.dishes||[]} query={search} onQuery={v=>{setSearch(v);setSelected(null);}} onSelect={d=>{setSearch(d.name);setSelected(id(d));}}/>{admin&&<div className="grid">
     <Form title="Add category" busy={disabled} onSubmit={async (v, f) => {
             if (await action('/categories', { name: v.name,nameKn:v.nameKn,kitchenSection:v.kitchenSection, displayOrder: Number(v.displayOrder) }))
                 f.reset();
@@ -50,11 +52,11 @@ export function MenuAdmin({ data, action, online, busy }) {
                 setRecipe([]);
             }}>Cancel edit</button>}
     </Form>
-    </div>{(data.categories || []).map(c => <section key={id(c)}>
+    </div>}{(data.categories || []).filter(c=>(data.dishes||[]).some(d=>d.categoryId===id(c)&&(!selected||id(d)===selected)&&dishMatches(d,search))||!search).map(c => <section key={id(c)}>
         <div className="row">
         <h2>{c.name} {!c.active ? '(Disabled)' : ''}
         </h2>
-        <div className="actions"><select aria-label="Kitchen section" value={c.kitchenSection||"OTHER"} disabled={disabled} onChange={e=>action(`/categories/${id(c)}`,{kitchenSection:e.target.value},"PATCH")}>{["STARTERS","SOUPS","MAIN COURSE","BREADS","RICE & NOODLES","OTHER"].map(x=><option key={x}>{x}</option>)}</select>
+        {admin&&<div className="actions"><select aria-label="Kitchen section" value={c.kitchenSection||"OTHER"} disabled={disabled} onChange={e=>action(`/categories/${id(c)}`,{kitchenSection:e.target.value},"PATCH")}>{["STARTERS","SOUPS","MAIN COURSE","BREADS","RICE & NOODLES","OTHER"].map(x=><option key={x}>{x}</option>)}</select>
         <button className="quiet" disabled={disabled} onClick={() => {
                 const name = prompt('Category name', c.name);
                 if (name)
@@ -63,17 +65,17 @@ export function MenuAdmin({ data, action, online, busy }) {
         <button className="quiet" disabled={disabled} onClick={() => action(`/categories/${id(c)}`, { active: !c.active }, 'PATCH')}>
         {c.active ? 'Disable' : 'Enable'}
         </button>
-        </div>
+        </div>}
         </div>
         <div className="grid">
-            {(data.dishes || []).filter(d => d.categoryId === id(c)).map(d => <article className="card" key={id(d)}>
+            {(data.dishes || []).filter(d => d.categoryId === id(c)&&(!selected||id(d)===selected)&&dishMatches(d,search)).map(d => <article className="card" key={id(d)}>
             <b>
             {d.name}
             </b>
             <p>{d.price==null?'Price pending':money(d.price)} · {d.active ? 'Enabled' : 'Disabled'}
             </p>
             {d.seedNote&&<small>{d.seedNote}</small>}
-            <div className="actions">
+            {admin&&<div className="actions">
             <button className="quiet" onClick={() => {
                     setEdit(d);
                     setRecipe(d.recipe || []);
@@ -82,7 +84,7 @@ export function MenuAdmin({ data, action, online, busy }) {
             <button className="quiet" disabled={disabled||(!d.active&&d.price==null)} onClick={() => action(`/dishes/${id(d)}`, { active: !d.active }, 'PATCH')}>
             {d.active ? 'Disable' : 'Enable'}
             </button>
-            </div>
+            </div>}
             </article>)}
         </div>
         </section>)}</>;

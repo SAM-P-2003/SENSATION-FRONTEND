@@ -3,6 +3,7 @@ import { cacheGet, cachePut, queueGet, queuePut, newKey } from '../../api.js';
 import { Floor } from '../../components/Floor.jsx';
 import { Queue } from './Queue.jsx';
 import { Kitchen } from '../kitchen/Kitchen.jsx';
+import {DishSearch,dishMatches} from '../../components/DishSearch.jsx';
 import {Ticket} from '../../components/Ticket.jsx';
 import {BillView} from './Bill.jsx';
 import { money, id, tableName } from '../../utils/format.js';
@@ -71,10 +72,10 @@ export function TakeOrder({ data, user, booking, back, online, busy, action, cal
             if (confirm('Release after guests have left?') && await action(`/bookings/${booking}/release`, {}))
                 back();
         }}>{lang==='kn'?'ಖಾಲಿ ಟೇಬಲ್ ಬಿಡುಗಡೆ':'Release empty table'}</button>
-    </div>{approvalPending?<p className="warning">{lang==='kn'?'ಅನುಮೋದನೆ ಬಾಕಿ ಇದೆ.':'Waiting for approval.'}</p>:outstanding?<p className="settled-note">{lang==='kn'?'ಬಾಕಿ ಖಾದ್ಯಗಳನ್ನು ಪಡೆದುಕೊಳ್ಳಿ ಅಥವಾ ರದ್ದತಿ ಅನುಮೋದನೆ ಪಡೆಯಿರಿ.':'Collect remaining dishes or obtain cancellation approval before billing.'}</p>:null}{currentLines.length>0&&!chargeable&&!approvalPending&&<p className="settled-note">{lang==='kn'?'ಎಲ್ಲಾ ಖಾದ್ಯಗಳು ರದ್ದಾಗಿವೆ. ಹೊಸ ಖಾದ್ಯಗಳನ್ನು ಸೇರಿಸಿ ಅಥವಾ ಖಾಲಿ ಟೇಬಲ್ ಬಿಡುಗಡೆ ಮಾಡಿ.':'All dishes cancelled. Add new items or release the empty table. No payment needed.'}</p>}{currentOrders.map(o=><Ticket key={id(o)} o={o} data={data} role="WAITER" online={online} busy={busy} action={action} lang={lang} workspace/>)}<input className="search" placeholder="Search dishes…" value={search} onChange={e => setSearch(e.target.value)}/><div className="order-layout">
+    </div>{approvalPending?<p className="warning">{lang==='kn'?'ಅನುಮೋದನೆ ಬಾಕಿ ಇದೆ.':'Waiting for approval.'}</p>:outstanding?<p className="settled-note">{lang==='kn'?'ಬಾಕಿ ಖಾದ್ಯಗಳನ್ನು ಪಡೆದುಕೊಳ್ಳಿ ಅಥವಾ ರದ್ದತಿ ಅನುಮೋದನೆ ಪಡೆಯಿರಿ.':'Collect remaining dishes or obtain cancellation approval before billing.'}</p>:null}{currentLines.length>0&&!chargeable&&!approvalPending&&<p className="settled-note">{lang==='kn'?'ಎಲ್ಲಾ ಖಾದ್ಯಗಳು ರದ್ದಾಗಿವೆ. ಹೊಸ ಖಾದ್ಯಗಳನ್ನು ಸೇರಿಸಿ ಅಥವಾ ಖಾಲಿ ಟೇಬಲ್ ಬಿಡುಗಡೆ ಮಾಡಿ.':'All dishes cancelled. Add new items or release the empty table. No payment needed.'}</p>}{currentOrders.map(o=><Ticket key={id(o)} o={o} data={data} role="WAITER" online={online} busy={busy} action={action} lang={lang} workspace/>)}<DishSearch dishes={dishes} query={search} onQuery={setSearch} lang={lang} availableOnly onSelect={d=>{if(d.available&&open){change(d,1);setSearch(d.name);}}}/><div className="order-layout">
     <div>
         {menu.map(c => {
-            const rows = c.dishes.filter(d => d.name.toLowerCase().includes(search.toLowerCase()));
+            const rows = c.dishes.filter(d => dishMatches(d,search));
             return rows.length ? <details key={id(c)} open={search ? true : undefined}>
             <summary>
             {lang==='kn'?c.nameKn||c.name:c.name}

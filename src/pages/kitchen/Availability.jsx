@@ -16,7 +16,7 @@ export function Availability({ data, role, online, busy, action }) {
             {d.available ? 'Available' : 'Unavailable'}
             </small>
             </div>
-                {(role === 'KITCHEN' && d.available || role !== 'KITCHEN' && !d.available) && <button disabled={!online || busy} onClick={() => action(`/dishes/${d.id}/${d.available ? 'close' : 'reopen'}`, {})}>
+                {(role === 'ADMIN') && <button disabled={!online || busy} onClick={() => action(`/dishes/${d.id}/${d.available ? 'close' : 'reopen'}`, {})}>
                 {d.available ? 'Request closure' : 'Reopen'}
                 </button>}
             </div>)}
