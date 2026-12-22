@@ -45,3 +45,149 @@
 @media(min-width:1500px){.kds-other{grid-template-columns:repeat(2,minmax(0,1fr))}.kds-other-empty{grid-column:1/-1}}
 @media(max-width:760px){.kds-grid{grid-template-columns:1fr;padding:0 10px 10px;gap:10px}.kds-header{padding:6px 10px}.kds-header strong{font-size:17px}.kds-header button{min-width:34px;padding:5px}.kds-section{padding:10px 12px}}
 .dish-search{position:relative;margin:8px 0 16px;max-width:760px}.dish-search .search{flex:1;margin:0}.search-results{max-height:320px;overflow:auto;background:white;border:1px solid #ded2c7;border-radius:10px;box-shadow:0 8px 24px #42251c18;padding:4px}.search-results button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:white;color:#41232b;text-align:left;border:0;border-bottom:1px solid #eee5dc;border-radius:0;padding:10px}.search-results button:hover{background:#fff0df}.search-results button:disabled{opacity:.55}.expense-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:12px 0}
+
+/* Workspace layout — v1.7.1. Shared spacing, independent navigation and account actions. */
+:root {
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --target: 44px;
+}
+button { min-height: var(--target); max-width: 100%; line-height: 1.35; overflow-wrap: anywhere; }
+button:not(:disabled):hover { filter: brightness(.96); }
+button:focus-visible, a:focus-visible, nav:focus-visible { outline-offset: 2px; }
+.shell { grid-template-columns: 244px minmax(0,1fr); align-items: start; }
+.shell > .workspace-sidebar {
+    position: sticky; top: 0; align-self: start;
+    height: 100vh; height: 100dvh; min-height: 0; min-width: 0;
+    display: flex; flex-direction: column; gap: var(--space-4);
+    padding: var(--space-4); overflow: hidden;
+}
+.workspace-sidebar .brand { flex: 0 0 auto; min-width: 0; }
+.workspace-sidebar .brand > div { min-width: 0; }
+.workspace-sidebar .workspace-nav {
+    flex: 1 1 0; min-height: 0; min-width: 0;
+    display: flex; flex-direction: column; align-items: stretch;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: #aa737e transparent;
+    padding: 4px 6px 4px 3px; gap: var(--space-2);
+}
+.workspace-nav button { flex: 0 0 auto; width: 100%; min-height: var(--target); }
+.workspace-sidebar .profile {
+    flex: 0 0 auto; position: static; margin: 0;
+    padding: var(--space-3) 0 0; border-top: 1px solid #783744;
+    min-width: 0; display: grid; gap: var(--space-3); text-align: left;
+}
+.account-identity { min-width: 0; }
+.account-identity strong, .account-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-identity small { margin: 4px 0 0; }
+.account-controls { display: grid; gap: var(--space-2); min-width: 0; }
+.workspace-sidebar .account-controls > button {
+    width: 100%; min-width: 0; min-height: var(--target); padding: 10px 12px;
+    background: #71303b; color: #fff5e9; font-size: .88rem;
+}
+.workspace-sidebar .account-controls > button:hover:not(:disabled) { background: #84394a; filter: none; }
+.workspace-sidebar .account-controls > button.selected { background: #a65a69; color: #fff; box-shadow: inset 3px 0 0 #f2c58a; }
+.workspace-sidebar .account-controls .account-notifications { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.notification-count { background: #f4d09c; color: #4a0e19; border-radius: 99px; min-width: 24px; padding: 3px 6px; text-align: center; font-size: .75rem; }
+.mobile-password-label { display: none; }
+.password-dialog {
+    width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+    padding: 24px; border: 1px solid var(--line); border-radius: 16px;
+    color: #302228; background: var(--surface); overflow: auto;
+    box-shadow: 0 14px 60px #0004;
+}
+.password-dialog::backdrop { background: #1f0f17a6; }
+.password-dialog .form { margin: 0; }
+.password-dialog .actions { justify-content: flex-end; }
+.workspace-sidebar .password-dialog button { width: auto; background: var(--accent); color: #fff; }
+.workspace-sidebar .password-dialog button.quiet { background: #eee3da; color: #54202a; }
+.workspace-sidebar .password-dialog small { display: block; color: #77656a; margin: 0; }
+
+main { min-width: 0; padding: clamp(16px,2.5vw,40px); }
+main > header { gap: var(--space-4); margin-bottom: var(--space-5); }
+main > header h1 { margin-bottom: 0; }
+.tools,.actions,.legend,.row,.qty { gap: var(--space-3); }
+.actions { justify-content: flex-start; }
+.actions > button,.tools > button,.row > button { flex-shrink: 0; max-width: 100%; }
+.actions>label, .tools>label, .row>label { min-width: 0; max-width: 100%; }
+.grid { gap: var(--space-4); margin-bottom: var(--space-4); }
+.card { padding: clamp(14px,1.25vw,20px); }
+.form { gap: var(--space-3); margin-bottom: var(--space-4); }
+.form label { gap: 6px; }
+section { margin-bottom: var(--space-5); }
+
+/* Separate formerly ungrouped controls without adding margins inside flex/grid rows. */
+main :where(.card,.bill-view,.archive-danger):not(.form):not(.row):not(.actions) > :where(button,.actions,label,input,select) + :where(button,.actions,label,input,select,h2,h3,p,div),
+main :where(.card,.bill-view,.archive-danger):not(.form):not(.row):not(.actions) > :where(h2,h3,p,small,details,.row,b,strong) + :where(button,.actions,label,input,select) { margin-top: var(--space-3); }
+main :where(.card,.bill-view):not(.form):not(.row):not(.actions):not(.ticket):not(.cart) > button { margin-inline-end: var(--space-2); margin-block-end: var(--space-2); }
+main > .card + .card, main > button + .card, main > .row + .grid, main > .row + .row, main > .grid + .card, main > .card + .grid { margin-top: var(--space-4); }
+main section > .card + .card { margin-top: var(--space-3); }
+main .ticket-line .actions { flex-basis: 100%; margin-top: 6px; }
+main .table > button:not(:first-child) { width: calc(100% - 16px); margin: 8px; }
+main .qty button { min-width: var(--target); }
+main .card > .actions:last-child { margin-bottom: 0; }
+main .expense-filters { gap: var(--space-3); }
+main .archive-page { gap: var(--space-4); }
+main .archive-page input[type=file] { margin-inline-end: var(--space-3); }
+main .dish-search .search { min-width: 0; }
+main .search-results button { min-height: var(--target); margin: 0; }
+.crew-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+.crew-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
+.crew-card .crew-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.crew-card .crew-heading h3, .crew-card .crew-meta, .crew-card .crew-stats { margin: 0; }
+.crew-card .crew-meta,.crew-card .crew-stats { color: #665357; }
+.crew-card .crew-status.good { background: #dff2e3; color: #17643d; }
+.crew-card .crew-status.bad { background: #eee3da; color: #623c35; }
+.crew-card .crew-actions { gap: var(--space-2); margin: 0 !important; }
+.crew-card .crew-stats { margin-top: auto; padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.kds-header button { min-width: var(--target); min-height: var(--target); }
+@media (min-width: 801px) and (max-height: 650px) {
+    .shell > .workspace-sidebar { padding: 12px; gap: 8px; }
+    .workspace-sidebar .profile { padding-top: 8px; gap: 8px; }
+    .workspace-sidebar .workspace-nav { gap: 4px; }
+}
+@media (min-width: 801px) and (max-width: 1050px) {
+    .shell { grid-template-columns: 210px minmax(0,1fr); }
+}
+@media (max-width: 800px) {
+    .shell { display: block; min-height: 100dvh; }
+    .shell > .workspace-sidebar {
+        position: sticky; top: 0; z-index: 20; height: auto;
+        display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+        grid-template-areas: "brand identity" "nav nav" "controls controls";
+        padding: 10px 12px; gap: 8px; overflow: visible;
+    }
+    .workspace-sidebar .brand { grid-area: brand; font-size: 1.1rem; }
+    .workspace-sidebar .brand .logo { width: 34px; height: 34px; font-size: 1.5rem; }
+    .workspace-sidebar .profile { display: contents; }
+    .workspace-sidebar .account-identity { grid-area: identity; text-align: right; align-self: center; font-size: .78rem; }
+    .workspace-sidebar .account-identity small { display: block; font-size: .66rem; }
+    .workspace-sidebar .workspace-nav {
+        grid-area: nav; display: flex; flex-direction: row;
+        min-width: 0; overflow-x: auto; overflow-y: hidden;
+        padding: 2px 3px 4px; gap: 8px; scrollbar-width: thin;
+    }
+    .workspace-sidebar .workspace-nav button { width: auto; flex: 0 0 auto; min-height: 44px; white-space: nowrap; padding: 8px 12px; }
+    .workspace-sidebar .account-controls { grid-area: controls; display: flex; flex-wrap: wrap; gap: 8px; }
+    .workspace-sidebar .account-controls > button { flex: 1 1 auto; width: auto; min-height: 44px; padding: 8px 10px; font-size: .8rem; }
+    .workspace-sidebar .account-controls .account-notifications { justify-content: center; }
+    .desktop-password-label { display: none; }
+    .mobile-password-label { display: inline; }
+    main { padding: 16px; }
+    main > header { gap: 12px; margin-bottom: 16px; }
+    .tools { gap: 8px; }
+    .tools button { min-height: 44px; padding: 8px 12px; }
+    .toast { position: static; }
+    .crew-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); }
+    .kds-header { flex-wrap: wrap; }
+}
+@media (max-width: 380px) {
+    .shell > .workspace-sidebar { padding: 8px; }
+    main { padding: 12px; }
+    .workspace-sidebar .account-controls > button { font-size: .76rem; padding-inline: 8px; }
+    .workspace-sidebar .brand small { letter-spacing: .06em; }
+}
+@media print { .workspace-sidebar { display: none !important; } }

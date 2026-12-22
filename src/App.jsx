@@ -30,6 +30,13 @@ export function App() {
         KITCHEN: ['Kitchen board'],
         ADMIN: ['Dashboard', 'Earnings', 'Payment settings', 'Expenses', 'Dish availability', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
     }[role] || [];
+    function navigate(next) {
+        setPage(next);
+        if(next==='Floor')setSelectedBooking(null);
+        window.scrollTo(0,0);
+    }
+    const navLabel = n => user?.language==='kn'?({'Floor':'ಟೇಬಲ್‌ಗಳು','My orders':'ನನ್ನ ಆರ್ಡರ್‌ಗಳು','My bills':'ನನ್ನ ಬಿಲ್‌ಗಳು','Notifications':'ಸೂಚನೆಗಳು','Offline queue':'ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್‌ಗಳು'}[n]||n):n;
+    const unread = (data.notifications||[]).filter(n=>!n.read).length;
     const call = useCallback((p, m = 'GET', b) => api(p, token, m, b), [token]);
     const tell = msg => {
         setNotice(msg);
@@ -236,28 +243,30 @@ export function App() {
         sync,selectedBooking,setSelectedBooking,openBooking:b=>{setSelectedBooking(b);setPage('Floor');},lang:user.language||'en'
     };
     if(role==='KITCHEN')return <div className="kds-shell"><header className="kds-header"><strong>SENSATION</strong><span className={online?'connection good':'connection bad'}>{online?'● LIVE':'● OFFLINE / STALE'}</span><button className="quiet" title="Enable sound" onClick={()=>{audio.current??=new (window.AudioContext||window.webkitAudioContext)();audio.current.resume();}}>♪</button><button className="quiet" title="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}>⛶</button><button className="quiet" title="Sign out" onClick={()=>signout()}>↪</button></header>{error&&<div className="error">{error}</div>}<Kitchen {...props}/></div>;
-    return <div className={'shell ' + (role === 'KITCHEN' ? 'kitchen' : '')}>
-    <aside>
-    <div className="brand">
-    <span className="logo">S</span>
-    <div>Sensation<small>FAMILY RESTAURANT</small>
-    </div>
-    </div>
-    <nav>
-        {nav.map(n => <button key={n} className={page === n ? 'selected' : ''} onClick={() => {setPage(n);if(n==='Floor')setSelectedBooking(null);}}>
-        {user.language==='kn'?({'Floor':'ಟೇಬಲ್‌ಗಳು','My orders':'ನನ್ನ ಆರ್ಡರ್‌ಗಳು','My bills':'ನನ್ನ ಬಿಲ್‌ಗಳು','Notifications':'ಸೂಚನೆಗಳು','Offline queue':'ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್‌ಗಳು'}[n]||n):n}
-        {n === 'Notifications' && data.notifications?.some(x => !x.read) ? ' •' : ''}
-        {n === 'Offline queue' && queue.length ? ` (${queue.length})` : ''}
-        </button>)}
-    </nav>
-    <div className="profile">
-    {user.name}
-    <small>
-    {role}
-    </small>
-    {['ADMIN','CASHIER'].includes(role)&&<PasswordChange action={action} busy={busy||!online}/>}
-    <button onClick={()=>signout()}>{user.language==='kn'?'ಲಾಗ್ ಔಟ್':'Sign out'}</button>
-    </div>
+    return <div className="shell">
+    <aside className="workspace-sidebar" aria-label="Workspace navigation">
+        <div className="brand">
+            <span className="logo" aria-hidden="true">S</span>
+            <div>Sensation<small>FAMILY RESTAURANT</small></div>
+        </div>
+        <nav className="workspace-nav" aria-label="Restaurant pages" tabIndex={0}>
+            {nav.filter(n=>n!=='Notifications').map(n=><button type="button" key={n} className={page===n?'selected':''} aria-current={page===n?'page':undefined} onClick={()=>navigate(n)}>
+                {navLabel(n)}{n==='Offline queue'&&queue.length?' ('+queue.length+')':''}
+            </button>)}
+        </nav>
+        <div className="profile">
+            <div className="account-identity">
+                <strong title={user.name}>{user.name}</strong>
+                <small>{role}</small>
+            </div>
+            <div className="account-controls">
+                {nav.includes('Notifications')&&<button type="button" className={'account-notifications '+(page==='Notifications'?'selected':'')} aria-current={page==='Notifications'?'page':undefined} onClick={()=>navigate('Notifications')}>
+                    <span>{navLabel('Notifications')}</span>{unread>0&&<span className="notification-count" aria-label={unread+' unread'}>{unread>99?'99+':unread}</span>}
+                </button>}
+                {['ADMIN','CASHIER'].includes(role)&&<PasswordChange action={action} busy={busy||!online} error={error}/>}
+                <button type="button" className="account-signout" onClick={()=>signout()}>{user.language==='kn'?'ಲಾಗ್ ಔಟ್':'Sign out'}</button>
+            </div>
+        </div>
     </aside>
     <main>
     <header>
@@ -329,4 +338,28 @@ export function App() {
     </div>;
 }
 
-function PasswordChange({action,busy}){const [open,setOpen]=useState(false);return <>{!open?<button className="quiet" onClick={()=>setOpen(true)}>Change password</button>:<form onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(await action('/me/password',{currentPassword:f.get('current'),password:f.get('next')}))setOpen(false);}}><label>Current password<input name="current" type="password" required autoComplete="current-password"/></label><label>New password<input name="next" type="password" minLength={12} required autoComplete="new-password"/></label><button disabled={busy}>Save password</button><button type="button" onClick={()=>setOpen(false)}>Cancel</button></form>}</>;}
+function PasswordChange({action,busy,error}){
+    const dialog=useRef(null),form=useRef(null),[failed,setFailed]=useState(false);
+    const close=()=>dialog.current?.close();
+    return <>
+        <button type="button" className="account-password" onClick={()=>{setFailed(false);dialog.current.showModal();}}>
+            <span className="desktop-password-label">Change password</span><span className="mobile-password-label">Password</span>
+        </button>
+        <dialog ref={dialog} className="password-dialog" aria-labelledby="password-title" onClose={()=>{form.current?.reset();setFailed(false);}} >
+            <form ref={form} className="form" onSubmit={async e=>{
+                e.preventDefault();if(busy)return;
+                setFailed(false);
+                const f=new FormData(e.currentTarget);
+                const result=await action('/me/password',{currentPassword:f.get('current'),password:f.get('next')});
+                if(result)close();else setFailed(true);
+            }}>
+                <h2 id="password-title">Change password</h2>
+                <label>Current password<input name="current" type="password" required autoComplete="current-password" autoFocus/></label>
+                <label>New password<input name="next" type="password" minLength={12} required autoComplete="new-password"/></label>
+                <small>Use at least 12 characters.</small>
+                {failed&&<p className="error" role="alert">{error||'Password could not be changed. Please try again.'}</p>}
+                <div className="actions"><button type="button" className="quiet" onClick={close}>Cancel</button><button disabled={busy}>Save password</button></div>
+            </form>
+        </dialog>
+    </>;
+}
