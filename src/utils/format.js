@@ -1,4 +1,5 @@
-export const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((Number(n) || 0) / 100);
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+export const money = n => inr.format((Number(n) || 0) / 100);
 export const date = v => v ? new Date(v).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—';
 export const id = x => x?._id || x?.id;
 export const short = x => String(x || '').slice(-8).toUpperCase();

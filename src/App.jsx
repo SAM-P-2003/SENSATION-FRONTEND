@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {keysFor,eventKeys,actionKeys,createRefreshQueue} from './utils/syncPlan.js';
 import { io } from 'socket.io-client';
 import { api, socketUrl, cacheGet, cachePut, queueGet, queuePut, queueDelete } from './api.js';
 import {Earnings,PaymentSettings,MyBills} from './pages/admin/Payments.jsx';
@@ -21,7 +22,8 @@ import { date, id, short, label } from './utils/format.js';
 import { initial,persist,clearSession } from './utils/session.js';
 export function App() {
     const [session, setSession] = useState(initial), [page, setPage] = useState(''), [selectedBooking,setSelectedBooking]=useState(null), [data, setData] = useState({}), [online, setOnline] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [queue, setQueue] = useState([]);
-    const syncing = useRef(false), refreshing = useRef(false), rerun = useRef(false), audio = useRef(null), liveSession = useRef(session), refreshDone = useRef(null), actionLock = useRef(false);
+    const syncing = useRef(false), audio = useRef(null), liveSession = useRef(session), actionLock = useRef(false);
+    const [billSignal,setBillSignal]=useState(0);
     liveSession.current = session;
     const user = session?.user, token = session?.token, role = user?.role;
     const nav = {
@@ -42,60 +44,48 @@ export function App() {
         setNotice(msg);
         setTimeout(() => setNotice(n => n === msg ? '' : n), 6500);
     };
-    const refresh = useCallback(async (fresh = false) => {
-        if (!user)
-            return;
-        if (refreshing.current) {
-            if(fresh === true){await refreshDone.current;return refresh(true);}
-            rerun.current = true;
-            return;
-        }
-        refreshing.current = true;
-        let finish; refreshDone.current = new Promise(resolve => { finish = resolve; });
-        const paths = role==='KITCHEN'?{kitchen:'/kitchen/display',me:'/me'}:{
-            floor: '/floor',
-            me:'/me',
-            menu: '/menu',
-            orders: '/orders',
-            notifications: '/notifications',
-            ...(['ADMIN','CASHIER'].includes(role) ? {
-                users: '/users',
-                categories: '/categories',
-                dishes: '/dishes',
-                ingredients: '/ingredients',
-                requests: '/requests',
-                expenses:'/expenses', ...(role==='ADMIN'?{summary: '/admin/reports/summary', earnings: '/admin/earnings'}:{})
-            } : {}),
-            ...(role==='WAITER'?{myBills:'/payments/mine',requests:'/requests'}:{})
-        };
-        let good=true;
-        try {
-            for (const [k,p] of Object.entries(paths)){
-                const key=`${user.id}:${k}`;
-                try{
-                    const v=await call(p);
-                    if(liveSession.current?.user.id!==user.id||liveSession.current?.token!==token)return;
-                    if(k==='me'&&v.language!==liveSession.current.user.language){setSession(s=>{if(!s)return s;const next={...s,user:{...s.user,language:v.language}};persist(next);localStorage.setItem('sensation-language',v.language);return next;});}
-                    setData(d=>({...d,[k]:v}));
-                    if(!['earnings','myBills','me','expenses','summary'].includes(k))await cachePut(key,v).catch(()=>{});
-                }catch(e){
-                    good=false;
-                    if(e.status===401){void renewSession();break;}
-                    if(e.network||e.status>=500){const v=await cacheGet(key).catch(()=>undefined);if(v!==undefined&&liveSession.current?.user.id===user.id&&k!=='me')setData(d=>({...d,[k]:v}));}
-                    else {if(e.status===403)setData(d=>({...d,[k]:undefined}));setError(e.message);}
+    const coordinator=useMemo(()=>{
+        const versions={},allowed=keysFor(role);
+        const current=()=>Boolean(user&&liveSession.current?.user.id===user.id&&liveSession.current?.token===token);
+        return createRefreshQueue(async keys=>{
+            if(!current())return false;
+            try{
+                const known=keys.filter(k=>versions[k]).map(k=>k+':'+versions[k]).join(',');
+                const result=await call('/sync?keys='+encodeURIComponent(keys.join(','))+(known?'&known='+encodeURIComponent(known):''));
+                if(!current())return false;
+                if(!result?.data||!result?.versions)throw Error('Invalid sync response');
+                const changed=result.data;
+                Object.assign(versions,result.versions);
+                if(changed.me&&(changed.me.language!==liveSession.current.user.language||changed.me.name!==liveSession.current.user.name)){
+                    setSession(prior=>{if(!prior||prior.token!==token)return prior;const next={...prior,user:{...prior.user,name:changed.me.name,language:changed.me.language}};persist(next);localStorage.setItem('sensation-language',changed.me.language);return next;});
                 }
+                if(Object.keys(changed).length)setData(d=>({...d,...changed}));
+                setOnline(true);
+                // Cache only changed, non-financial snapshots. Cache failures do not fail live requests.
+                for(const [k,v] of Object.entries(changed))if(!['earnings','myBills','me','expenses','summary'].includes(k))void cachePut(user.id+':'+k,v).catch(()=>{});
+                return true;
+            }catch(e){
+                if(!current())return false;
+                setOnline(false);
+                if(e.status===401){void renewSession();return false;}
+                if(e.status===403){setData({});for(const k of Object.keys(versions))delete versions[k];setError('Access denied; refresh your session.');return false;}
+                if(e.network||e.status>=500){
+                    const cached=await Promise.all(keys.filter(k=>!['earnings','myBills','me','expenses','summary'].includes(k)).map(async k=>[k,await cacheGet(user.id+':'+k).catch(()=>undefined)]));
+                    if(current())setData(d=>({...d,...Object.fromEntries(cached.filter(([,v])=>v!==undefined))}));
+                }else setError(e.message);
+                // Force full values after reconnect (including any cached/stale values).
+                for(const k of Object.keys(versions))delete versions[k];
+                return false;
             }
-        }finally{
-            if(liveSession.current?.user.id===user.id&&liveSession.current?.token===token)setOnline(good);
-            refreshing.current=false;
-            finish();
-            if(rerun.current){rerun.current=false;void refresh();}
-        }
-    }, [user?.id, role, call]);
+        });
+    },[user?.id,role,token,call]);
+    useEffect(()=>()=>coordinator.close(),[coordinator]);
+    const refresh=useCallback(keys=>user?coordinator.request(Array.isArray(keys)?keys.filter(k=>keysFor(role).includes(k)):keysFor(role)):Promise.resolve(false),[coordinator,user?.id,role]);
     const sync = useCallback(async () => {
         if (!user || role !== 'WAITER' || syncing.current)
             return;
         syncing.current = true;
+        let changed=false;
         try {
             const rows = await queueGet(user.id);
             for (const row of rows) {
@@ -105,7 +95,7 @@ export function App() {
                     continue;
                 try {
                     await call('/orders', 'POST', row.payload);
-                    await queueDelete(row.key);
+                    await queueDelete(row.key);changed=true;
                     tell('Queued order accepted by kitchen');
                 }
                 catch (e) {
@@ -115,17 +105,17 @@ export function App() {
                         ...row,
                         state: 'conflict',
                         error: e.message
-                    });
+                    });changed=true;
                 }
             }
-            setQueue(await queueGet(user.id));
+            const next=await queueGet(user.id);if(liveSession.current?.user.id===user.id)setQueue(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
         }
         catch (e) {
             setError('Local queue: ' + e.message);
         }
         finally {
             syncing.current = false;
-            void refresh();
+            if(changed)await refresh(actionKeys('/orders',role));
         }
     }, [user?.id, role, call, refresh]);
     function beep() {
@@ -162,13 +152,15 @@ export function App() {
                 tell('New kitchen order');
                 beep();
             }
-            void refresh();
+            const keys=eventKeys(event,role);if(keys.length)void refresh(keys);
+            if(event==='PAYMENT_SETTINGS_CHANGED')setBillSignal(n=>n+1);
         });
         const reconnect = () => {
             void refresh();
             void sync();
         };
-        const timer = setInterval(reconnect, 15000);
+        let lastFull=Date.now();
+        const timer=setInterval(()=>{if(!socket.connected||Date.now()-lastFull>=60000){lastFull=Date.now();void refresh();}void sync();},15000);
         window.addEventListener('online', reconnect);
         window.addEventListener('offline', () => setOnline(false));
         return () => {
@@ -184,12 +176,12 @@ export function App() {
         setError('');
         try {
             const v = await call(p, m, b);
-            await refresh(true);
+            await refresh(actionKeys(p,role));
             return v;
         }
         catch (e) {
             setError(e.message);
-            if(e.status===409)await refresh(true);
+            if(e.status===409)await refresh(actionKeys(p,role));
             if(e.network||e.status>=500)setOnline(false);
             return null;
         }
@@ -228,6 +220,7 @@ export function App() {
             }}/>;
     const props = {
         data,
+        billSignal,
         token,
         user,
         role,
