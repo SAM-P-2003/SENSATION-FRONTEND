@@ -1,17 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import {keysFor,eventKeys,actionKeys,createRefreshQueue} from './utils/syncPlan.js';
+import {keysFor,eventKeys,actionKeys,createRefreshQueue,pageKeys,visibleKeys} from './utils/syncPlan.js';
 import { io } from 'socket.io-client';
 import { api, socketUrl, cacheGet, cachePut, queueGet, queuePut, queueDelete } from './api.js';
-import {Earnings,PaymentSettings,MyBills} from './pages/admin/Payments.jsx';
+import {Earnings,MyBills} from './pages/admin/Payments.jsx';
 import { Login } from './pages/auth/Login.jsx';
 import { Floor } from './components/Floor.jsx';
 import { WaiterFloor } from './pages/waiter/WaiterFloor.jsx';
 import { Queue } from './pages/waiter/Queue.jsx';
 import { Kitchen } from './pages/kitchen/Kitchen.jsx';
 import { Orders } from './components/Orders.jsx';
-import { Availability } from './pages/kitchen/Availability.jsx';
 import { MenuAdmin } from './pages/admin/MenuAdmin.jsx';
-import { Inventory } from './pages/admin/Inventory.jsx';
 import { Expenses } from './pages/admin/Expenses.jsx';
 import { Crew } from './pages/admin/Crew.jsx';
 import { Approvals } from './pages/admin/Approvals.jsx';
@@ -23,15 +21,20 @@ import { initial,persist,clearSession } from './utils/session.js';
 export function App() {
     const [session, setSession] = useState(initial), [page, setPage] = useState(''), [selectedBooking,setSelectedBooking]=useState(null), [data, setData] = useState({}), [online, setOnline] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [queue, setQueue] = useState([]);
     const syncing = useRef(false), audio = useRef(null), liveSession = useRef(session), actionLock = useRef(false);
-    const [billSignal,setBillSignal]=useState(0);
     liveSession.current = session;
     const user = session?.user, token = session?.token, role = user?.role;
     const nav = {
-        CASHIER: ['Approvals','Crew','Menu management','Dish availability','Order history','Expenses','Inventory','Notifications'],
+        CASHIER: ['Approvals','Crew','Menu management','Order history','Expenses','Notifications'],
         WAITER: ['Floor', 'My orders', 'My bills', 'Notifications', 'Offline queue'],
         KITCHEN: ['Kitchen board'],
-        ADMIN: ['Dashboard', 'Earnings', 'Payment settings', 'Expenses', 'Dish availability', 'Menu management', 'Inventory', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
+        ADMIN: ['Dashboard', 'Earnings', 'Expenses', 'Menu management', 'Crew', 'Approvals', 'Order history', 'Reports', 'Data archival', 'Floor','Notifications']
     }[role] || [];
+    const activeKeys=useRef([]);
+    const active=pageKeys(role,page||nav[0],Boolean(selectedBooking));
+    activeKeys.current=active;
+    const activeSignature=active.join(',');
+    const [loadedScope,setLoadedScope]=useState('');
+    const scopeId=(user?.id||'')+':'+activeSignature;
     function navigate(next) {
         setPage(next);
         if(next==='Floor')setSelectedBooking(null);
@@ -45,10 +48,11 @@ export function App() {
         setTimeout(() => setNotice(n => n === msg ? '' : n), 6500);
     };
     const coordinator=useMemo(()=>{
-        const versions={},allowed=keysFor(role);
+        const versions={};
         const current=()=>Boolean(user&&liveSession.current?.user.id===user.id&&liveSession.current?.token===token);
         return createRefreshQueue(async keys=>{
             if(!current())return false;
+            keys=visibleKeys(activeKeys.current,keys);if(!keys.length)return true;
             try{
                 const known=keys.filter(k=>versions[k]).map(k=>k+':'+versions[k]).join(',');
                 const result=await call('/sync?keys='+encodeURIComponent(keys.join(','))+(known?'&known='+encodeURIComponent(known):''));
@@ -62,7 +66,7 @@ export function App() {
                 if(Object.keys(changed).length)setData(d=>({...d,...changed}));
                 setOnline(true);
                 // Cache only changed, non-financial snapshots. Cache failures do not fail live requests.
-                for(const [k,v] of Object.entries(changed))if(!['earnings','myBills','me','expenses','summary'].includes(k))void cachePut(user.id+':'+k,v).catch(()=>{});
+                for(const [k,v] of Object.entries(changed))if(!['earnings','myBills','me','expenses','summary','dashboard'].includes(k))void cachePut(user.id+':'+k,v).catch(()=>{});
                 return true;
             }catch(e){
                 if(!current())return false;
@@ -70,7 +74,7 @@ export function App() {
                 if(e.status===401){void renewSession();return false;}
                 if(e.status===403){setData({});for(const k of Object.keys(versions))delete versions[k];setError('Access denied; refresh your session.');return false;}
                 if(e.network||e.status>=500){
-                    const cached=await Promise.all(keys.filter(k=>!['earnings','myBills','me','expenses','summary'].includes(k)).map(async k=>[k,await cacheGet(user.id+':'+k).catch(()=>undefined)]));
+                    const cached=await Promise.all(keys.filter(k=>!['earnings','myBills','me','expenses','summary','dashboard'].includes(k)).map(async k=>[k,await cacheGet(user.id+':'+k).catch(()=>undefined)]));
                     if(current())setData(d=>({...d,...Object.fromEntries(cached.filter(([,v])=>v!==undefined))}));
                 }else setError(e.message);
                 // Force full values after reconnect (including any cached/stale values).
@@ -80,7 +84,14 @@ export function App() {
         });
     },[user?.id,role,token,call]);
     useEffect(()=>()=>coordinator.close(),[coordinator]);
-    const refresh=useCallback(keys=>user?coordinator.request(Array.isArray(keys)?keys.filter(k=>keysFor(role).includes(k)):keysFor(role)):Promise.resolve(false),[coordinator,user?.id,role]);
+    const refresh=useCallback(keys=>user?coordinator.request(visibleKeys(activeKeys.current,Array.isArray(keys)?keys:undefined)):Promise.resolve(false),[coordinator,user?.id,role]);
+    useEffect(()=>{
+        if(!user)return;
+        let current=true;
+        void refresh().finally(()=>{if(current)setLoadedScope(scopeId);});
+        return()=>{current=false;};
+    },[scopeId,refresh]);
+    const screenLoading=loadedScope!==scopeId;
     const sync = useCallback(async () => {
         if (!user || role !== 'WAITER' || syncing.current)
             return;
@@ -137,7 +148,6 @@ export function App() {
         if (!user)
             return;
         setPage(p=>p||nav[0]);
-        void refresh();
         const socket = io(socketUrl, { auth: { token }, reconnection: true });
         socket.on('connect', () => {
             void refresh();
@@ -153,7 +163,6 @@ export function App() {
                 beep();
             }
             const keys=eventKeys(event,role);if(keys.length)void refresh(keys);
-            if(event==='PAYMENT_SETTINGS_CHANGED')setBillSignal(n=>n+1);
         });
         const reconnect = () => {
             void refresh();
@@ -206,7 +215,7 @@ export function App() {
 
         if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
         liveSession.current = null;
-        clearSession();setPage('');setSelectedBooking(null);
+        clearSession();setPage('');setSelectedBooking(null);setLoadedScope('');
         setSession(null);
         setData({});
         setError('');
@@ -220,12 +229,11 @@ export function App() {
             }}/>;
     const props = {
         data,
-        billSignal,
         token,
         user,
         role,
         online,
-        busy,
+        busy:busy||screenLoading,
         action,
         call,
         refresh,
@@ -235,7 +243,7 @@ export function App() {
         setQueue,
         sync,selectedBooking,setSelectedBooking,openBooking:b=>{setSelectedBooking(b);setPage('Floor');},lang:user.language||'en'
     };
-    if(role==='KITCHEN')return <div className="kds-shell"><header className="kds-header"><strong>SENSATION</strong><span className={online?'connection good':'connection bad'}>{online?'● LIVE':'● OFFLINE / STALE'}</span><button className="quiet" title="Enable sound" onClick={()=>{audio.current??=new (window.AudioContext||window.webkitAudioContext)();audio.current.resume();}}>♪</button><button className="quiet" title="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}>⛶</button><button className="quiet" title="Sign out" onClick={()=>signout()}>↪</button></header>{error&&<div className="error">{error}</div>}<Kitchen {...props}/></div>;
+    if(role==='KITCHEN')return <div className="kds-shell"><header className="kds-header"><strong>SENSATION</strong><span className={online?'connection good':'connection bad'}>{online?'● LIVE':'● OFFLINE / STALE'}</span><button className="quiet" title="Enable sound" onClick={()=>{audio.current??=new (window.AudioContext||window.webkitAudioContext)();audio.current.resume();}}>♪</button><button className="quiet" title="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}>⛶</button><button className="quiet" title="Sign out" onClick={()=>signout()}>↪</button></header>{error&&<div className="error">{error}</div>}{screenLoading?<p role="status">Loading kitchen…</p>:<Kitchen {...props}/>}</div>;
     return <div className="shell">
     <aside className="workspace-sidebar" aria-label="Workspace navigation">
         <div className="brand">
@@ -254,7 +262,7 @@ export function App() {
             </div>
             <div className="account-controls">
                 {nav.includes('Notifications')&&<button type="button" className={'account-notifications '+(page==='Notifications'?'selected':'')} aria-current={page==='Notifications'?'page':undefined} onClick={()=>navigate('Notifications')}>
-                    <span>{navLabel('Notifications')}</span>{unread>0&&<span className="notification-count" aria-label={unread+' unread'}>{unread>99?'99+':unread}</span>}
+                    <span>{navLabel('Notifications')}</span>{page==='Notifications'&&unread>0&&<span className="notification-count" aria-label={unread+' unread'}>{unread>99?'99+':unread}</span>}
                 </button>}
                 {['ADMIN','CASHIER'].includes(role)&&<PasswordChange action={action} busy={busy||!online} error={error}/>}
                 <button type="button" className="account-signout" onClick={()=>signout()}>{user.language==='kn'?'ಲಾಗ್ ಔಟ್':'Sign out'}</button>
@@ -284,7 +292,7 @@ export function App() {
             }
         }}>Enable sound</button>
     {role === 'KITCHEN' && <button className="quiet" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Full screen</button>}
-    <button className="quiet" onClick={refresh}>↻</button>
+    <button className="quiet" onClick={()=>refresh()}>↻</button>
     </div>
     </header>
         
@@ -296,6 +304,7 @@ export function App() {
         {error}
         <button onClick={() => setError('')}>×</button>
         </div>}{!online && <div className="warning">Cached information may be outdated. Only waiter orders can be queued; other changes require a connection.</div>}
+    {screenLoading?<p role="status">Loading {page||nav[0]}…</p>:<>
     {role === 'WAITER' && page === 'Floor' && <WaiterFloor {...props}/>}
     {role === 'WAITER' && page === 'My orders' && <Orders {...props}/>}
         {page === 'Notifications' && <section>
@@ -312,14 +321,11 @@ export function App() {
         </section>}
     {page === 'Offline queue' && <Queue {...props}/>}
     {page === 'Kitchen board' && <Kitchen {...props}/>}
-    {page === 'Dish availability' && <Availability {...props}/>}
     
     {page === 'Earnings' && role==='ADMIN' && <Earnings {...props}/>}
-    {page === 'Payment settings' && role==='ADMIN' && <PaymentSettings {...props}/>}
     {page === 'My bills' && role==='WAITER' && <MyBills {...props}/>}
     {page === 'Expenses' && <Expenses {...props}/>}
     {page === 'Menu management' && <MenuAdmin {...props}/>}
-    {page === 'Inventory' && <Inventory {...props}/>}
     {page === 'Crew' && <Crew {...props}/>}
     {page === 'Approvals' && <Approvals {...props}/>}
     {page === 'Order history' && <Orders {...props}/>}
@@ -327,6 +333,7 @@ export function App() {
     {role === 'ADMIN' && page === 'Data archival' && <Archive {...props} token={token}/>}
     {page === 'Dashboard' && <Dashboard {...props}/>}
     {role === 'ADMIN' && page === 'Floor' && <Floor {...props}/>}
+    </>}
     </main>
     </div>;
 }

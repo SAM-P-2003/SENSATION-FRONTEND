@@ -4,18 +4,18 @@ export function Dashboard({ data }) {
     return <><Summary summary={data.summary}/><div className="grid metrics">
     <article className="card">
     <small>Occupied / blocked tables</small>
-    <h2>{(data.floor || []).filter(t => t.state !== 'FREE').length}/24</h2>
+    <h2>{data.dashboard?.occupied??'—'}/24</h2>
     </article>
     <article className="card">
     <small>Pending approvals</small>
     <h2>
-    {(data.requests || []).filter(r => r.status === 'PENDING').length}
+    {data.dashboard?.pending??'—'}
     </h2>
     </article>
     <article className="card">
     <small>Active kitchen orders</small>
     <h2>
-    {(data.orders || []).filter(o => ['NEW', 'PREPARING', 'READY'].includes(o.status)).length}
+    {data.dashboard?.activeOrders??'—'}
     </h2>
     </article>
     </div></>;

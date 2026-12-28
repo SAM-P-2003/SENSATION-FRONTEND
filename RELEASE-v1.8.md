@@ -1,0 +1,26 @@
+# Sensation v1.8.0 — simplified operations and demand-driven reads
+
+## Changes
+- Inventory, recipe editing, daily dish closure/reopening, and payment QR settings routes, startup seeding and screens removed. Prior stock and QR documents are NOT deleted. Old order recipe snapshots and legacy purchase information remain historical; no stock deductions or reservations are attempted for old or new lines.
+- Administrative catalog membership (active/retired categories and dishes) and valid price checks remain; unpriced items cannot be sold. Dish closure dates and ingredient stock never influence ordering. Dish and category validation use two batch queries within the order transaction, with server-authoritative price snapshots.
+- Cash and UPI are always offered at unpaid bills, with cash selected initially. After confirming receipt, Close/Mark paid records the selected method and atomically frees the booked table(s). UPI is manual recording, not payment provider verification. Existing approval, quote revision, duplicate submission/payment, ownership, role and device binding checks remain.
+- Expenses/Purchases are independent records. Cashier can create/view; admin can create/view/edit/delete. Editing/deleting a legacy stock-linked expense now changes financial history only. Date filters remain. Expense events are sent only to management and do not refresh menu/order data.
+- On-demand sync: only current page keys are loaded and refreshed. Waiter starts on floor; kitchen on kitchen board; cashier on approvals; admin on dashboard. Opening an order workspace loads menu/orders/approvals; history, crew, menu management, expenses and notifications are fetched on navigation. Web dashboard loads compact counts and financial summary rather than full histories. Mobile dashboard uses its existing summary. Periodic fallback/reconnect and coalesced socket updates synchronize the visible scope only. Offline queue and device/session checks retained. Request details are snapshotted so approvals do not need all orders/floor data.
+- Archive ZIP experiment v1.7.2 deliberately excluded: existing pre-experiment archival workflow remains. Monthly manual backups remain the operator's responsibility.
+
+## Deployment
+1. Back up Atlas before rollout; no database purge, reset, or reseed is required. Old Inventory/PaymentSetting collections and old recipe/QR data are left inert for historical recovery. Old closure requests/alerts are hidden; obsolete queued alerts are discarded.
+2. Backend / frontend ZIPs contain complete source roots. Copy into existing repositories replacing src, tests, package and lock files, and other included source/config files. Delete removed modules by replacing the src tree (merge-only copying will leave dead files). Preserve .git, .env, deployed Railway variables, local credentials, logos/public assets, and any custom deployment settings. Never commit secrets.
+3. Keep existing Railway variables and backend URL. Web Railway variables: VITE_API_URL=https://sensation-production.up.railway.app/api and VITE_SOCKET_URL=https://sensation-production.up.railway.app. Keep CORS origin configuration restricted to real web origins.
+4. Mobile archive is a source overlay (lib/, test/, reference pubspec), not a generated Android project or signed APK. Replace lib and test, keep your current android, asset files, Firebase configuration, key.properties, keystore and custom Gradle configuration. Set version: 1.8.0+180 in the existing pubspec (use a larger build code if already used). The QR image-picker plugin is no longer used; you may remove it if no local custom code depends on it. Do not replace your known-good pubspec wholesale.
+5. Build and test all three against a staging DB/URL where possible. Coordinate a maintenance window to deploy backend, frontend and upgrade all installed APKs together: older versions request the removed inventory sync key or depend on the old availability/QR contract, so mixed versions will not work correctly. Hard refresh the static website after redeploying. Do not run load tests against live client data.
+6. Smoke-test table locking from two waiters, add several dishes, kitchen board update, serve once/all, cancel approval by cashier/admin, discount approval, cash and UPI payments (no QR), simultaneous payment retry, receipt PDF, table release, menu edit/retire, expense date filter and permissions, offline queue/reconnect, logout/device binding, and notifications on actual Android devices.
+
+## Commands
+Backend: npm ci; npm run check; npm test
+Frontend: npm ci; npm run build; node --test tests/*.test.js
+Mobile: flutter pub get; dart format lib test; flutter analyze; flutter test
+Production APK (after staging validation):
+flutter build apk --release --dart-define=ENABLE_FCM=true --dart-define=API_ORIGIN=https://sensation-production.up.railway.app
+
+Backend and frontend tests here use mocked MongoDB/model calls, pure domain logic and local HTTP route checks, not a live Atlas transaction benchmark. Flutter SDK isn't available in this environment: mobile source delimiter check passed; compile/analyze/test on your Windows machine. The performance changes reduce query counts and payload scope but no live Singapore/Mumbai latency benchmark was performed. Do not claim a measured speedup until staging load tests.

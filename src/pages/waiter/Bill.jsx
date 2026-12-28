@@ -3,14 +3,14 @@ import {download} from '../../api.js';
 import {money,date,short} from '../../utils/format.js';
 const reasons={CUSTOMER_REQUEST:'Customer request',LOYALTY:'Regular customer',SERVICE_ISSUE:'Service issue',SPECIAL_OCCASION:'Special occasion',PROMOTION:'Approved promotion',OTHER:'Other'};
 function parseAmount(raw){if(!/^\d+(\.\d{1,2})?$/.test(raw.trim()))return null;const [whole,fraction='']=raw.trim().split('.');const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));return Number.isSafeInteger(n)&&n>0?n:null;}
-export function BillView({booking,back,done,call,token,online,busy,action,tell,requestSignal,billSignal}){
+export function BillView({booking,back,done,call,token,online,busy,action,tell,requestSignal}){
  const [bill,setBill]=useState(null),[method,setMethod]=useState('CASH'),[error,setError]=useState(''),[loading,setLoading]=useState(false),[paying,setPaying]=useState(false);
  const [amount,setAmount]=useState(''),[reason,setReason]=useState(''),[detail,setDetail]=useState('');
  const modal=useRef(null),generation=useRef(0),lock=useRef(false);
- const load=useCallback(async()=>{const n=++generation.current;setLoading(true);setError('');try{const q=await call(`/bookings/${booking}/bill`);if(n!==generation.current)return;setBill(q);if(!q.qr)setMethod('CASH');}catch(e){if(n===generation.current){setBill(null);setError(e.message);}}finally{if(n===generation.current)setLoading(false);}},[booking,call]);
- useEffect(()=>{if(online)void load();return()=>{generation.current++;};},[load,online,requestSignal,billSignal]);
+ const load=useCallback(async()=>{const n=++generation.current;setLoading(true);setError('');try{const q=await call(`/bookings/${booking}/bill`);if(n!==generation.current)return;setBill(q);}catch(e){if(n===generation.current){setBill(null);setError(e.message);}}finally{if(n===generation.current)setLoading(false);}},[booking,call]);
+ useEffect(()=>{if(online)void load();return()=>{generation.current++;};},[load,online,requestSignal]);
  const paid=Boolean(bill?.paidAt),pending=bill?.discountStatus==='PENDING';
- async function pay(){if(lock.current||paying||!online||!bill||paid||pending||loading)return;if(!confirm(`Confirm you have received ${money(bill.net)} via ${method}? The table will be released.`))return;lock.current=true;setPaying(true);try{const v=await action(`/bookings/${booking}/pay`,{method,expectedNet:bill.net,quoteRevision:bill.quoteRevision,qrRevision:bill.qrRevision});if(v){generation.current++;setLoading(false);setBill(v);tell('Payment recorded. Table released.');}else await load();}finally{lock.current=false;setPaying(false);}}
+ async function pay(){if(lock.current||paying||!online||!bill||paid||pending||loading)return;if(!confirm(`Confirm you have received ${money(bill.net)} via ${method}? The table will be released.`))return;lock.current=true;setPaying(true);try{const v=await action(`/bookings/${booking}/pay`,{method,expectedNet:bill.net,quoteRevision:bill.quoteRevision});if(v){generation.current++;setLoading(false);setBill(v);tell('Payment recorded. Table released.');}else await load();}finally{lock.current=false;setPaying(false);}}
  async function save(){try{await download(`/bookings/${booking}/bill.pdf`,token,`Sensation-${short(booking)}${paid?'-paid':''}.pdf`);}catch(e){setError(e.message);}}
  const paise=parseAmount(amount),valid=paise!==null&&paise<=(bill?.gross||0)&&!!reason&&(reason!=='OTHER'||detail.trim().length>0);
  async function discount(e){e.preventDefault();if(!valid||lock.current||pending||paid||!online||loading)return;lock.current=true;setPaying(true);try{if(await action('/requests',{kind:'DISCOUNT',bookingId:booking,reasonCode:reason,reason:detail.trim(),amount:paise})){modal.current?.close();tell('Discount requested. Waiting for approval.');await load();}}finally{lock.current=false;setPaying(false);}}
@@ -26,9 +26,9 @@ export function BillView({booking,back,done,call,token,online,busy,action,tell,r
    {paise!==null&&paise<=bill.gross?<><p>Total if approved: <b>{money(bill.gross-paise)}</b></p><label>Reason<select value={reason} onChange={e=>setReason(e.target.value)} disabled={paying} required><option value="">Select reason</option>{Object.entries(reasons).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>{reason==='OTHER'&&<label>Other reason<input maxLength={500} value={detail} onChange={e=>setDetail(e.target.value)} required disabled={paying}/></label>}</>:amount&&<p className="error">Enter a valid amount up to {money(bill.gross)}.</p>}
    <div className="actions"><button type="button" className="quiet" disabled={paying} onClick={()=>modal.current?.close()}>Cancel</button><button disabled={!valid||paying||!online||busy||loading||pending}>{paying?'Submitting…':'Send request'}</button></div></form>
  </dialog><h3>Payment method</h3>
- {bill.qr?<div className="actions"><label><input type="radio" checked={method==='CASH'} onChange={()=>setMethod('CASH')}/> Cash</label><label><input type="radio" checked={method==='UPI'} onChange={()=>setMethod('UPI')}/> UPI</label></div>:<p>Cash (default)</p>}
- {bill.qr&&method==='UPI'&&<div className="qr-panel"><img src={bill.qr} alt="Restaurant UPI QR"/><p>Verify actual receipt of {money(bill.net)} before marking paid.</p></div>}
- <button disabled={!online||busy||loading||paying||pending} onClick={pay}>{paying?'Working…':'Paid · Release table'}</button>
+ <div className="actions"><label><input type="radio" name="payment-method" checked={method==='CASH'} disabled={paying||loading} onChange={()=>setMethod('CASH')}/> Cash (default)</label><label><input type="radio" name="payment-method" checked={method==='UPI'} disabled={paying||loading} onChange={()=>setMethod('UPI')}/> UPI</label></div>
+ {method==='UPI'&&<p>Verify actual receipt before closing the bill.</p>}
+ <button disabled={!online||busy||loading||paying||pending} onClick={pay}>{paying?'Working…':'Close · Mark paid'}</button>
  <button className="quiet" disabled={!online||busy||paying||loading||pending} onClick={async()=>{if(confirm('Reopen this unpaid booking to take more orders?')&&await action(`/bookings/${booking}/reopen`,{}))back();}}>Reopen order</button></>}
  </>}</section>;
 }

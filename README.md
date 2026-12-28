@@ -1,3 +1,7 @@
+# Sensation v1.8.0
+
+Current release and rollout instructions: [RELEASE-v1.8.md](RELEASE-v1.8.md). The older documentation below is retained for history; superseded inventory, availability and QR instructions do not apply.
+
 # v1.7.0 update
 
 See RELEASE-v1.7.md for the current rollout and permissions. Historical instructions below describe older versions.

@@ -4,7 +4,7 @@ import { Form } from '../../components/Form.jsx';
 import { Field } from '../../components/Field.jsx';
 import { money, id, label } from '../../utils/format.js';
 export function MenuAdmin({ data, action, online, busy, role }) {
-    const [edit, setEdit] = useState(null), [recipe, setRecipe] = useState([]);
+    const [edit, setEdit] = useState(null);
     const [search,setSearch]=useState(''),[selected,setSelected]=useState(null);
     const admin=role==='ADMIN';const disabled = !online || busy;
     return <><DishSearch dishes={data.dishes||[]} query={search} onQuery={v=>{setSearch(v);setSelected(null);}} onSelect={d=>{setSearch(d.name);setSelected(id(d));}}/>{admin&&<div className="grid">
@@ -19,12 +19,10 @@ export function MenuAdmin({ data, action, online, busy, role }) {
             const payload = {
                 name: v.name,nameKn:v.nameKn,
                 categoryId: v.categoryId,
-                price: Math.round(Number(v.price) * 100),
-                recipe: recipe.filter(r => r.ingredientId && Number(r.quantity) > 0).map(r => ({ ...r, quantity: Number(r.quantity) }))
+                price: Math.round(Number(v.price) * 100)
             };
             if (await action('/dishes' + (edit ? '/' + id(edit) : ''), payload, edit ? 'PATCH' : 'POST')) {
                 setEdit(null);
-                setRecipe([]);
                 f.reset();
             }
         }}>
@@ -37,19 +35,8 @@ export function MenuAdmin({ data, action, online, busy, role }) {
     </select>
     </label>
     <Field name="price" title="Price (₹)" type="number" min="0" step="0.01" defaultValue={edit?.price!=null ? edit.price / 100 : undefined}/>
-    <label>Recipe ingredients</label>
-        {recipe.map((r, i) => <div className="row" key={i}>
-        <select value={r.ingredientId} onChange={e => setRecipe(a => a.map((x, j) => i === j ? { ...x, ingredientId: e.target.value } : x))}>
-        <option value="">Ingredient</option>
-        {(data.ingredients || []).map(x => <option key={id(x)} value={id(x)}>{x.name} ({x.unit})</option>)}
-        </select>
-        <input type="number" min="0.001" step="any" value={r.quantity} onChange={e => setRecipe(a => a.map((x, j) => i === j ? { ...x, quantity: e.target.value } : x))}/>
-        <button type="button" className="quiet" onClick={() => setRecipe(a => a.filter((_, j) => i !== j))}>×</button>
-        </div>)}
-    <button type="button" className="quiet" onClick={() => setRecipe(a => [...a, { ingredientId: '', quantity: 1 }])}>+ Ingredient</button>
         {edit && <button type="button" className="quiet" onClick={() => {
                 setEdit(null);
-                setRecipe([]);
             }}>Cancel edit</button>}
     </Form>
     </div>}{(data.categories || []).filter(c=>(data.dishes||[]).some(d=>d.categoryId===id(c)&&(!selected||id(d)===selected)&&dishMatches(d,search))||!search).map(c => <section key={id(c)}>
@@ -63,7 +50,7 @@ export function MenuAdmin({ data, action, online, busy, role }) {
                     action(`/categories/${id(c)}`, { name }, 'PATCH');
             }}>Rename</button>
         <button className="quiet" disabled={disabled} onClick={() => action(`/categories/${id(c)}`, { active: !c.active }, 'PATCH')}>
-        {c.active ? 'Disable' : 'Enable'}
+        {c.active ? 'Remove from menu' : 'Restore to menu'}
         </button>
         </div>}
         </div>
@@ -78,11 +65,10 @@ export function MenuAdmin({ data, action, online, busy, role }) {
             {admin&&<div className="actions">
             <button className="quiet" onClick={() => {
                     setEdit(d);
-                    setRecipe(d.recipe || []);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}>Edit</button>
             <button className="quiet" disabled={disabled||(!d.active&&d.price==null)} onClick={() => action(`/dishes/${id(d)}`, { active: !d.active }, 'PATCH')}>
-            {d.active ? 'Disable' : 'Enable'}
+            {d.active ? 'Remove from menu' : 'Restore to menu'}
             </button>
             </div>}
             </article>)}
